@@ -433,16 +433,14 @@ impl DockerData {
                     .await
             }
             DockerCommand::Resume => docker.unpause_container(id.get()).await,
-            DockerCommand::Start => {
-                docker
-                    .start_container(id.get(), None::<StartContainerOptions>)
-                    .await
-            }
-            DockerCommand::Stop => {
-                docker
-                    .stop_container(id.get(), None::<StopContainerOptions>)
-                    .await
-            }
+            DockerCommand::Start => docker
+                .start_container(id.get(), None::<StartContainerOptions>)
+                .await
+                .map(|_i| ()),
+            DockerCommand::Stop => docker
+                .stop_container(id.get(), None::<StopContainerOptions>)
+                .await
+                .map(|_i| ()),
         }
         .is_err()
         {

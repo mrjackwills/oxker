@@ -584,6 +584,7 @@ mod tests {
     app_armor_profile: Some("".to_owned()),
     exec_ids: None,
     host_config: Some(HostConfig {
+        umask: None,
         cpu_shares: Some(0),
         memory: Some(1073741824),
         cgroup_parent: Some("".to_owned()),
