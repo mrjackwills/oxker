@@ -564,10 +564,10 @@ impl AppData {
         } else {
             ""
         };
-        let stopped = if self.show_stopped {
-            ""
-        } else {
+        let stopped = if !self.show_stopped && !self.hidden_containers.is_empty() {
             " - stopped hidden"
+        } else {
+            ""
         };
         format!("{}{filtered}{stopped}", self.containers.get_state_title())
     }
@@ -2696,6 +2696,24 @@ mod tests {
         }
         let mut app_data = gen_appdata(&containers);
         app_data.containers_start();
+        app_data.toggle_show_stopped();
+        assert!(app_data.get_container_items().is_empty());
+        assert!(app_data.get_selected_container_id().is_none());
+        assert_eq!(app_data.get_container_title(), " - stopped hidden");
+    }
+
+    #[test]
+    /// When no stopped container, don't show "stopped container" suffix
+    fn test_app_data_toggle_show_stopped_none() {
+        let (_, mut containers) = gen_containers();
+        let mut app_data = gen_appdata(&containers);
+        app_data.containers_start();
+        app_data.toggle_show_stopped();
+        assert_eq!(app_data.get_container_title(), " 1/3");
+        for i in &mut containers {
+            i.state = State::Exited;
+        }
+        let mut app_data = gen_appdata(&containers);
         app_data.toggle_show_stopped();
         assert!(app_data.get_container_items().is_empty());
         assert!(app_data.get_selected_container_id().is_none());
