@@ -4,7 +4,7 @@ networks:
     name: oxker-examaple-net
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: postgres
     environment: 
      - POSTGRES_PASSWORD=never_use_this_password_in_production
