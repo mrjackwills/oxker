@@ -483,11 +483,18 @@ impl CpuStats {
     }
 }
 
+impl CpuStats {
+    /// The value rounded to the two decimal places that are displayed, adding 0.0 turns -0.0 into 0.0
+    fn rounded(self) -> f64 {
+        (self.0 * 100.0).round() + 0.0
+    }
+}
+
 impl Eq for CpuStats {}
 
 impl PartialEq for CpuStats {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
+        self.cmp(other) == Ordering::Equal
     }
 }
 
@@ -497,15 +504,11 @@ impl PartialOrd for CpuStats {
     }
 }
 
+/// Compare on the displayed precision, using `total_cmp` so the result is always a valid total order,
+/// a tolerance based comparison is not transitive, and sorting with it can panic
 impl Ord for CpuStats {
     fn cmp(&self, other: &Self) -> Ordering {
-        if self.0 > other.0 {
-            Ordering::Greater
-        } else if (self.0 - other.0).abs() < 0.01 {
-            Ordering::Equal
-        } else {
-            Ordering::Less
-        }
+        self.rounded().total_cmp(&other.rounded())
     }
 }
 
@@ -1300,6 +1303,24 @@ mod tests {
     };
 
     use super::{ByteStats, ContainerName, ContainerStatus, CpuStats, State};
+
+    #[test]
+    /// CpuStats ordering must be antisymmetric and transitive, the sort panics on an invalid Ord
+    fn test_container_state_cpustats_ord() {
+        let a = CpuStats::new(1.0);
+        let b = CpuStats::new(1.005);
+        assert_eq!(a.cmp(&b), b.cmp(&a).reverse());
+        assert_eq!(a.cmp(&a), std::cmp::Ordering::Equal);
+        assert!(CpuStats::new(1.0) < CpuStats::new(1.02));
+        assert_eq!(CpuStats::new(1.001), CpuStats::new(1.004));
+
+        // Sorting a large set of near-equal values must be consistent
+        let mut v = (0..2000)
+            .map(|i| CpuStats::new(f64::from((i * 7919) % 2000) * 0.003))
+            .collect::<Vec<_>>();
+        v.sort();
+        assert!(v.windows(2).all(|w| w[0] <= w[1]));
+    }
 
     #[test]
     /// Display CpuStats as a string
