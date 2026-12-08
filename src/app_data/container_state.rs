@@ -492,7 +492,7 @@ impl Eq for CpuStats {}
 
 impl PartialEq for CpuStats {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
+        self.cmp(other) == Ordering::Equal
     }
 }
 
@@ -504,13 +504,7 @@ impl PartialOrd for CpuStats {
 
 impl Ord for CpuStats {
     fn cmp(&self, other: &Self) -> Ordering {
-        if self.0 > other.0 {
-            Ordering::Greater
-        } else if (self.0 - other.0).abs() < 0.01 {
-            Ordering::Equal
-        } else {
-            Ordering::Less
-        }
+        self.0.total_cmp(&other.0)
     }
 }
 
@@ -1305,6 +1299,54 @@ mod tests {
     };
 
     use super::{ByteStats, ContainerName, ContainerStatus, CpuStats, State};
+
+    use std::cmp::Ordering;
+
+    #[test]
+    fn test_container_state_cpustats_ord_is_total_order() {
+        let cmp = |a: f64, b: f64| CpuStats::new(a).cmp(&CpuStats::new(b));
+
+        assert_eq!(cmp(0.005, 0.0), Ordering::Greater);
+        assert_eq!(cmp(0.0, 0.005), Ordering::Less);
+
+        assert_eq!(cmp(0.0, 0.006), Ordering::Less);
+        assert_eq!(cmp(0.006, 0.012), Ordering::Less);
+        assert_eq!(cmp(0.0, 0.012), Ordering::Less);
+
+        for (a, b) in [
+            (f64::NAN, 0.0),
+            (f64::INFINITY, 0.0),
+            (f64::NEG_INFINITY, 0.0),
+            (-0.0, 0.0),
+            (f64::NAN, f64::NAN),
+        ] {
+            assert_eq!(cmp(a, b), cmp(b, a).reverse());
+        }
+
+        assert_eq!(CpuStats::new(f64::NAN), CpuStats::new(f64::NAN));
+        assert_eq!(CpuStats::new(1.5), CpuStats::new(1.5));
+        let (a, b) = (CpuStats::new(0.0), CpuStats::new(0.006));
+        assert_eq!(a == b, b == a);
+    }
+
+    #[test]
+    /// Sorting close CpuStats values previously panicked with `user-provided comparison function does not correctly implement a total order`
+    fn test_container_state_cpustats_sort_near_equal_values() {
+        let values = [
+            0.278, 0.11, 0.229, 0.262, 0.259, 0.388, 0.292, 0.252, 0.372, 0.203, 0.425, 0.479,
+            0.269, 0.241, 0.224, 0.328, 0.445, 0.081, 0.279, 0.462, 0.495,
+        ];
+
+        let mut items = values.map(CpuStats::new).to_vec();
+        items.sort();
+        assert!(items.windows(2).all(|w| w[0] <= w[1]));
+
+        let mut items = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.0, 1.0]
+            .map(CpuStats::new)
+            .to_vec();
+        items.sort();
+        assert!(items.windows(2).all(|w| w[0] <= w[1]));
+    }
 
     #[test]
     /// Display CpuStats as a string

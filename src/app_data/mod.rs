@@ -1190,7 +1190,7 @@ impl AppData {
 mod tests {
 
     use super::*;
-    use crate::tests::{gen_appdata, gen_container_summary, gen_containers};
+    use crate::tests::{gen_appdata, gen_container_summary, gen_containers, gen_item};
     use std::collections::VecDeque;
 
     // ******* //
@@ -1333,6 +1333,108 @@ mod tests {
         assert_eq!(a.id, ContainerId::from("2"));
         assert_eq!(b.id, ContainerId::from("1"));
         assert_eq!(c.id, ContainerId::from("3"));
+    }
+
+    #[test]
+    /// Sort by header: cpu, with many containers & close values that previously panicked
+    /// with `user-provided comparison function does not correctly implement a total order`
+    fn test_app_data_sort_by_header_cpu_total_order() {
+        let pairs = [
+            ("c00", 0.174),
+            ("c01", 0.19),
+            ("c02", 0.469),
+            ("c03", 0.095),
+            ("c04", 0.281),
+            ("c05", 0.043),
+            ("c06", 0.313),
+            ("c07", 0.024),
+            ("c08", 0.186),
+            ("c09", 0.147),
+            ("c10", 0.032),
+            ("c11", 0.377),
+            ("c12", 0.073),
+            ("c13", 0.475),
+            ("c14", 0.179),
+            ("c15", 0.293),
+            ("c16", 0.017),
+            ("c17", 0.361),
+            ("c18", 0.349),
+            ("c19", 0.03),
+            ("c20", 0.191),
+            ("c21", 0.007),
+            ("c22", 0.1),
+            ("c23", 0.27),
+        ];
+
+        let containers = pairs
+            .iter()
+            .enumerate()
+            .map(|(index, (name, cpu))| {
+                let mut item = gen_item(&ContainerId::from(format!("{index}").as_str()), index + 1);
+                item.name = ContainerName::from(*name);
+                item.cpu_stats = VecDeque::from([CpuStats::new(*cpu)]);
+                item
+            })
+            .collect::<Vec<_>>();
+
+        let mut app_data = gen_appdata(&containers);
+
+        app_data.set_sorted(Some((Header::Cpu, SortedOrder::Asc)));
+        let sorted_cpu = app_data
+            .get_container_items()
+            .iter()
+            .map(|i| i.cpu_stats.back().copied().unwrap_or_default().get_value())
+            .collect::<Vec<_>>();
+        assert!(sorted_cpu.windows(2).all(|w| w[0] <= w[1]));
+
+        app_data.set_sorted(Some((Header::Cpu, SortedOrder::Desc)));
+        let sorted_cpu = app_data
+            .get_container_items()
+            .iter()
+            .map(|i| i.cpu_stats.back().copied().unwrap_or_default().get_value())
+            .collect::<Vec<_>>();
+        assert!(sorted_cpu.windows(2).all(|w| w[0] >= w[1]));
+    }
+
+    #[test]
+    /// Sort by header: cpu, close values that previously panicked, and name tie-breaking
+    fn test_app_data_set_sort_by_header_cpu_near_equal_values() {
+        let (_ids, containers) = gen_containers();
+
+        let mut app_data = gen_appdata(&containers);
+
+        for (id, cpu) in [("1", 0.02), ("2", 0.015), ("3", 0.019)] {
+            if let Some(i) = app_data.get_container_by_id(&ContainerId::from(id)) {
+                i.cpu_stats = VecDeque::from([CpuStats::new(cpu)]);
+            }
+        }
+
+        // ascending
+        app_data.set_sorted(Some((Header::Cpu, SortedOrder::Asc)));
+        let result = app_data.get_container_items();
+        let (a, b, c) = (&result[0], &result[1], &result[2]);
+        assert_eq!(a.id, ContainerId::from("2"));
+        assert_eq!(b.id, ContainerId::from("3"));
+        assert_eq!(c.id, ContainerId::from("1"));
+
+        // descending
+        app_data.set_sorted(Some((Header::Cpu, SortedOrder::Desc)));
+        let result = app_data.get_container_items();
+        let (a, b, c) = (&result[0], &result[1], &result[2]);
+        assert_eq!(a.id, ContainerId::from("1"));
+        assert_eq!(b.id, ContainerId::from("3"));
+        assert_eq!(c.id, ContainerId::from("2"));
+
+        // equal values break the tie by name, in the direction of the sort
+        if let Some(i) = app_data.get_container_by_id(&ContainerId::from("3")) {
+            i.cpu_stats = VecDeque::from([CpuStats::new(0.02)]);
+        }
+        app_data.sort_containers();
+        let result = app_data.get_container_items();
+        let (a, b, c) = (&result[0], &result[1], &result[2]);
+        assert_eq!(a.id, ContainerId::from("3"));
+        assert_eq!(b.id, ContainerId::from("1"));
+        assert_eq!(c.id, ContainerId::from("2"));
     }
 
     #[test]
