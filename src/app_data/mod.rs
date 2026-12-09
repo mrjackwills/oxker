@@ -693,10 +693,10 @@ impl AppData {
     }
 
     /// Get the ContainerName of by ID
-    pub fn get_container_name_by_id(&mut self, id: &ContainerId) -> Option<&ContainerName> {
+    pub fn get_container_name_by_id(& self, id: &ContainerId) -> Option<&ContainerName> {
         self.containers
             .items
-            .iter_mut()
+            .iter()
             .find(|i| &i.id == id)
             .map(|i| &i.name)
     }
@@ -1897,7 +1897,7 @@ mod tests {
     /// Get just the containers name by id
     fn test_app_data_get_container_name_by_id() {
         let (_ids, containers) = gen_containers();
-        let mut app_data = gen_appdata(&containers);
+        let app_data = gen_appdata(&containers);
 
         let result = app_data.get_container_name_by_id(&ContainerId::from("2"));
         assert_eq!(result, Some(&ContainerName::from("container_2")));
