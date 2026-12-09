@@ -226,11 +226,17 @@ impl GuiState {
         }
     }
     /// Increase the height of the log panel, then rerender
+    /// Show the log panel again, at the smallest height, if it is hidden
     pub fn log_height_increase(&mut self) {
-        if self.show_logs && self.log_height <= 75 {
-            self.log_height = self.log_height.saturating_add(5);
-            self.rerender.update_draw();
+        if self.show_logs {
+            if self.log_height <= 75 {
+                self.log_height = self.log_height.saturating_add(5);
+            }
+        } else {
+            self.show_logs = true;
+            self.log_height = 5;
         }
+        self.rerender.update_draw();
     }
 
     /// Reduce the height of the logs panel, then rerender
@@ -467,15 +473,13 @@ impl GuiState {
         }
     }
 
-    /// The caller must supply the two values from app_data, so that this method
-    /// locks only gui_state, and cannot deadlock against a task that locks app_data first
-    pub fn set_logs_panel_selected(&mut self, has_containers: bool) {
-        self.selected_panel = SelectablePanel::Logs;
-        if (!has_containers && self.get_selected_panel() == SelectablePanel::Commands)
-            || (self.log_height == 0 && self.get_selected_panel() == SelectablePanel::Logs)
-        {
-            self.selected_panel = self.selected_panel.next();
-        }
+    /// Select the logs panel, unless it has no height
+    pub fn set_logs_panel_selected(&mut self) {
+        self.selected_panel = if self.log_height == 0 {
+            SelectablePanel::Containers
+        } else {
+            SelectablePanel::Logs
+        };
         self.rerender.update_draw();
     }
     // TODO test this
@@ -592,5 +596,42 @@ impl GuiState {
     pub fn reset_info_box(&mut self) {
         self.info_box_text = None;
         self.rerender.update_draw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gui_state() -> GuiState {
+        GuiState::new(&Arc::new(Rerender::new()), true)
+    }
+
+    #[test]
+    fn test_log_height_increase_while_visible() {
+        let mut gui_state = gui_state();
+        gui_state.log_height_decrease();
+        assert_eq!(gui_state.get_log_height(), 70);
+        gui_state.log_height_increase();
+        assert_eq!(gui_state.get_log_height(), 75);
+        assert!(gui_state.get_show_logs());
+    }
+
+    #[test]
+    fn test_log_height_increase_reopens_hidden_logs() {
+        let mut gui_state = gui_state();
+        // select the logs panel, so that reducing the height to zero hides the logs
+        gui_state.update_region_map(Region::Panel(SelectablePanel::Logs), Rect::new(0, 0, 2, 2));
+        gui_state.check_panel_intersect(Rect::new(0, 0, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Logs);
+        for _ in 0..20 {
+            gui_state.log_height_decrease();
+        }
+        assert_eq!(gui_state.get_log_height(), 0);
+        assert!(!gui_state.get_show_logs());
+
+        gui_state.log_height_increase();
+        assert_eq!(gui_state.get_log_height(), 5);
+        assert!(gui_state.get_show_logs());
     }
 }

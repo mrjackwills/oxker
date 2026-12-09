@@ -431,10 +431,7 @@ impl InputHandler {
                     .log_search_scroll(&ScrollDirection::Down);
                 // TODO should only do this is log_search_scroll returns some
                 // Need to wait til app_data and gui_data is combined
-                let has_containers = self.app_data.lock().get_containers_read_only().0;
-                self.gui_state
-                    .lock()
-                    .set_logs_panel_selected(has_containers);
+                self.gui_state.lock().set_logs_panel_selected();
                 //
             }
 
@@ -442,10 +439,7 @@ impl InputHandler {
                 self.app_data.lock().log_search_scroll(&ScrollDirection::Up);
                 // TODO should only do this is log_search_scroll returns some
                 // Need to wait til app_data and gui_data is combined
-                let has_containers = self.app_data.lock().get_containers_read_only().0;
-                self.gui_state
-                    .lock()
-                    .set_logs_panel_selected(has_containers);
+                self.gui_state.lock().set_logs_panel_selected();
             }
 
             // handle up and down keys
