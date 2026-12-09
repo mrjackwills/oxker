@@ -127,7 +127,7 @@ In application controls, these, amongst many other settings, can be customized w
 | ```( f )``` | Force clear the screen & redraw the gui.|
 | ```( h )``` | Toggle help menu.|
 | ```( m )``` | Toggle mouse capture - if disabled, text on screen can be selected.|
-| ```( r )``` | Toggle visibility of stopped containers - exited, dead, and created - only when the containers panel is selected.|
+| ```( r )``` | Toggle visibility of stopped containers - exited, dead, and created.|
 | ```( q )``` | Quit.|
 | ```( s )``` | Save logs to `$HOME/[container_name]_[timestamp].log`, or the directory set by `--save-dir`.|
 | ```( esc )``` | Close dialog.|
@@ -136,7 +136,7 @@ Available command line arguments
 
 | argument|result|
 |--|--|
-|```-d [number > 0]```| Set the minimum update interval for docker information in milliseconds. Defaults to 1000 (1 second).|
+|```-d [number]```| Set the minimum update interval for docker information in milliseconds. Values less than 1000 are ignored. Defaults to 1000 (1 second).|
 |```-r```| Show raw logs. By default, removes ANSI formatting (conflicts with `-c`).|
 |```-c```| Attempt to color the logs (conflicts with `-r`).|
 |```-t```| Remove timestamps from each log entry.|

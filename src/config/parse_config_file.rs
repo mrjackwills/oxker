@@ -219,8 +219,15 @@ mod tests {
         assert!(result_toml.keymap.is_some());
         let result_toml = result_toml.keymap.unwrap();
 
+        let example_toml_docs = include_str!("../../example_config/example.config.toml");
+        let result_toml_docs =
+            ConfigFile::parse(super::ConfigFileFormat::Toml, example_toml_docs).unwrap();
+        assert!(result_toml_docs.keymap.is_some());
+        let result_toml_docs = result_toml_docs.keymap.unwrap();
+
         assert_eq!(Keymap::from(Some(result_toml.clone())), Keymap::new());
         assert_eq!(result_toml, result_jsonc);
+        assert_eq!(result_toml_docs, result_toml);
     }
 
     #[test]

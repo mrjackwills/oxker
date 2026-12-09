@@ -163,7 +163,7 @@
 		"toggle_mouse_capture": [
 			"m"
 		],
-		// Toggle visibility of stopped containers, only when the containers panel is selected
+		// Toggle visibility of stopped containers
 		"toggle_show_stopped": [
 			"r"
 		],

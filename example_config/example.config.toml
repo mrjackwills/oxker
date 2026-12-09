@@ -37,7 +37,7 @@ gui = true
 # Display the container logs timestamp with a given timezone, if timezone is unknown, defaults to UTC
 timezone = "Etc/UTC"
 
-# Display the timestamp in a custom format, if given option is invalid, it will default to %Y-%m-%dT%H:%M:%S.%8f -> 2025-02-18T12:34:56.012345678Z
+# Display the timestamp in a custom format, if given option is invalid, it will default to %Y-%m-%dT%H:%M:%S.%8f -> 2025-02-18T12:34:56.01234567
 # *Should* accept any valid strftime string up to 32 chars, see https://strftime.org/
 timestamp_format = "%Y-%m-%dT%H:%M:%S.%8f"
 
@@ -124,7 +124,7 @@ sort_reset = ["0"]
 toggle_help = ["h"]
 # Toggle mouse capture
 toggle_mouse_capture = ["m"]
-# Toggle visibility of stopped containers, only when the containers panel is selected
+# Toggle visibility of stopped containers
 toggle_show_stopped = ["r"]
 # Reduce the height of the logs list section
 log_section_height_decrease = ["-"]
