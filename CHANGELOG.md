@@ -7,7 +7,7 @@
 ### Features
 + SSH Docker host tunneling, `--host ssh://[user@]host[:port][/remote/socket]`, merges #91, thanks [paolo-moldovan](https://github.com/paolo-moldovan), [f82527f1a7643fa6066776775028b21aab709e70]
 + toggle visibility of stopped containers, `show_stopped` config value & `toggle_show_stopped` keymap entry, merges #99, thanks [jonas-grgt](https://github.com/jonas-grgt), [653c13f983ac150909ed6aee45865fac73ff42bb]
-+ read only mode, closes #88, [602bafa3543e24e7f5b7f2e33d3720aadfa7551c]
++ read only mode, `---read-only` / `--ro` cli arguments, or `read_only` config setting, closes #88, [602bafa3543e24e7f5b7f2e33d3720aadfa7551c]
 
 ### Fixes
 + cpu sort, closes #94, [523bc6cae78a3682c17704c2dfc15bc0626cf1db]
