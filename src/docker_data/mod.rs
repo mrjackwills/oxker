@@ -245,14 +245,16 @@ impl DockerData {
     /// Just make sure that items sent are guaranteed to have an id
     /// If in a containerised runtime, will ignore any container that uses the `/app/oxker` as an entry point, unless the `-s` flag is set
     async fn get_container_summaries(&self) {
-        let containers = self
+        let Ok(containers) = self
             .docker
             .list_containers(Some(ListContainersOptions {
                 all: true,
                 ..Default::default()
             }))
             .await
-            .unwrap_or_default();
+        else {
+            return;
+        };
 
         let output = containers
             .into_iter()
