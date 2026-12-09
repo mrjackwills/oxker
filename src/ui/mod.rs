@@ -102,20 +102,22 @@ impl Ui {
 
     /// Setup the terminal for full-screen drawing mode, with mouse capture
     fn setup_terminal() -> Result<Terminal<CrosstermBackend<Stdout>>> {
-        let stdout = Self::init_terminal()?;
-        let backend = CrosstermBackend::new(stdout);
+        Self::init_terminal()?;
+        let backend = CrosstermBackend::new(io::stdout());
         Ok(Terminal::new(backend)?)
     }
 
-    fn init_terminal() -> Result<Stdout> {
+    fn init_terminal() -> Result<()> {
         enable_raw_mode()?;
         let mut stdout = io::stdout();
         execute!(stdout, EnterAlternateScreen)?;
         Self::enable_mouse_capture()?;
-        Ok(stdout)
+        Ok(())
     }
 
     /// reset the terminal back to default settings
+    /// Clear before leaving the alternate screen only. A clear after the switch would erase the
+    /// screen contents that the terminal restored, and the shell prompt would be gone.
     pub fn reset_terminal(&mut self) -> Result<()> {
         self.terminal.clear()?;
 
@@ -125,7 +127,6 @@ impl Ui {
             DisableMouseCapture
         )?;
         disable_raw_mode()?;
-        self.terminal.clear().ok();
         self.terminal.set_cursor_position(self.cursor_position)?;
         Ok(self.terminal.show_cursor()?)
     }
@@ -191,18 +192,21 @@ impl Ui {
         let exec_mode = self.gui_state.lock().get_exec_mode();
 
         if let Some(mode) = exec_mode {
+            // leave the tui before the exec session
             self.reset_terminal().ok();
-            self.terminal.clear().ok();
 
             if let Err(e) = mode.run(self.terminal.size().ok()).await {
                 self.app_data
                     .lock()
                     .set_error(e, &self.gui_state, Status::Error);
             }
+
+            // restore the tui after the exec session
+            self.reset_terminal().ok();
+            if let Err(e) = Self::init_terminal() {
+                error!("{e}");
+            }
         }
-        self.terminal.clear().ok();
-        self.reset_terminal().ok();
-        Self::init_terminal().ok();
         self.gui_state.lock().status_del(Status::Exec);
     }
 
