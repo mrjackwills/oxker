@@ -693,7 +693,7 @@ impl AppData {
     }
 
     /// Get the ContainerName of by ID
-    pub fn get_container_name_by_id(& self, id: &ContainerId) -> Option<&ContainerName> {
+    pub fn get_container_name_by_id(&self, id: &ContainerId) -> Option<&ContainerName> {
         self.containers
             .items
             .iter()
