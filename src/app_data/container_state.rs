@@ -615,9 +615,9 @@ impl fmt::Display for BandwidthStat {
         let as_f64 = self.get_value();
         let p = match as_f64 {
             x if x >= ONE_GB => format!("{y:.2} GB/s", y = as_f64 / ONE_GB),
-            x if x >= ONE_MB => format!("{y:.2} Mb/s", y = as_f64 / ONE_MB),
-            0.0 => "0 kb/s".to_owned(),
-            _ => format!("{y:.2} kb/s", y = as_f64 / ONE_KB),
+            x if x >= ONE_MB => format!("{y:.2} MB/s", y = as_f64 / ONE_MB),
+            0.0 => "0 kB/s".to_owned(),
+            _ => format!("{y:.2} kB/s", y = as_f64 / ONE_KB),
         };
         write!(f, "{p:>x$}", x = f.width().unwrap_or(1))
     }
