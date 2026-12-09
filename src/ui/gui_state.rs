@@ -345,37 +345,35 @@ impl GuiState {
     }
 
     /// Check if a given Rect (a clicked area of 1x1), interacts with any known panels
+    /// Panels do not overlap, so the result does not depend on the map order
     pub fn check_panel_intersect(&mut self, rect: Rect) {
-        if let Some(data) = self
+        if let Some(panel) = self
             .intersect_panel
             .iter()
-            .filter(|i| i.1.intersects(rect))
-            .collect::<Vec<_>>()
-            .first()
+            .find(|(_, area)| area.intersects(rect))
+            .map(|(panel, _)| *panel)
         {
-            self.selected_panel = *data.0;
+            self.selected_panel = panel;
             self.rerender.update_draw();
         }
     }
 
     /// Check if a given Rect (a clicked area of 1x1), interacts with any known delete button
+    /// Buttons do not overlap, so the result does not depend on the map order
     pub fn get_intersect_button(&self, rect: Rect) -> Option<DeleteButton> {
         self.intersect_delete
             .iter()
-            .filter(|i| i.1.intersects(rect))
-            .collect::<Vec<_>>()
-            .first()
-            .map(|data| *data.0)
+            .find(|(_, area)| area.intersects(rect))
+            .map(|(button, _)| *button)
     }
 
     /// Check if a given Rect (a clicked area of 1x1), interacts with any known panels
+    /// Headers do not overlap, so the result does not depend on the map order
     pub fn get_intersect_header(&self, rect: Rect) -> Option<Header> {
         self.intersect_heading
             .iter()
-            .filter(|i| i.1.intersects(rect))
-            .collect::<Vec<_>>()
-            .first()
-            .map(|data| *data.0)
+            .find(|(_, area)| area.intersects(rect))
+            .map(|(header, _)| *header)
     }
 
     /// Check if a the "show/hide help" section has been clicked
@@ -633,5 +631,68 @@ mod tests {
         gui_state.log_height_increase();
         assert_eq!(gui_state.get_log_height(), 5);
         assert!(gui_state.get_show_logs());
+    }
+
+    #[test]
+    fn test_check_panel_intersect_returns_clicked_panel() {
+        let mut gui_state = gui_state();
+        gui_state.update_region_map(
+            Region::Panel(SelectablePanel::Containers),
+            Rect::new(0, 0, 10, 10),
+        );
+        gui_state.update_region_map(
+            Region::Panel(SelectablePanel::Commands),
+            Rect::new(10, 0, 10, 10),
+        );
+        gui_state.update_region_map(
+            Region::Panel(SelectablePanel::Logs),
+            Rect::new(0, 10, 10, 10),
+        );
+
+        gui_state.check_panel_intersect(Rect::new(5, 5, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Containers);
+
+        gui_state.check_panel_intersect(Rect::new(15, 5, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Commands);
+
+        gui_state.check_panel_intersect(Rect::new(5, 15, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Logs);
+
+        gui_state.check_panel_intersect(Rect::new(50, 50, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Logs);
+    }
+
+    #[test]
+    fn test_get_intersect_button() {
+        let mut gui_state = gui_state();
+        gui_state.update_region_map(Region::Delete(DeleteButton::Confirm), Rect::new(0, 0, 5, 2));
+        gui_state.update_region_map(Region::Delete(DeleteButton::Cancel), Rect::new(10, 0, 5, 2));
+
+        assert_eq!(
+            gui_state.get_intersect_button(Rect::new(1, 0, 1, 1)),
+            Some(DeleteButton::Confirm)
+        );
+        assert_eq!(
+            gui_state.get_intersect_button(Rect::new(11, 1, 1, 1)),
+            Some(DeleteButton::Cancel)
+        );
+        assert_eq!(gui_state.get_intersect_button(Rect::new(20, 0, 1, 1)), None);
+    }
+
+    #[test]
+    fn test_get_intersect_header() {
+        let mut gui_state = gui_state();
+        gui_state.update_region_map(Region::Header(Header::Name), Rect::new(0, 0, 10, 1));
+        gui_state.update_region_map(Region::Header(Header::Image), Rect::new(10, 0, 10, 1));
+
+        assert_eq!(
+            gui_state.get_intersect_header(Rect::new(5, 0, 1, 1)),
+            Some(Header::Name)
+        );
+        assert_eq!(
+            gui_state.get_intersect_header(Rect::new(15, 0, 1, 1)),
+            Some(Header::Image)
+        );
+        assert_eq!(gui_state.get_intersect_header(Rect::new(50, 0, 1, 1)), None);
     }
 }
