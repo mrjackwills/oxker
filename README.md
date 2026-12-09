@@ -145,6 +145,7 @@ Available command line arguments
 |```--config-file [string]```| Location of a `config.toml`/`config.json`/`config.jsonc`. By default will check the users local config directory.|
 |```--host [string]```| Connect to Docker with a custom hostname. Defaults to `/var/run/docker.sock`. Will use `$DOCKER_HOST` environment variable if set. Remote hosts can be reached over ssh with `ssh://[user@]host[:port][/remote/socket]`, see [SSH](#ssh).|
 |```--no-stderr```| Do not include stderr output in logs.|
+|```--read-only``` / ```--ro``` | Run in read only mode, command panel is hidden. Containers are still able to be `exec`'ed into|
 |```--save-dir [string]```| Save exported logs into a custom directory. Defaults to `$HOME`.|
 |```--timezone [string]```| Display the Docker logs timestamps in a given [timezone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). Defaults to `Etc/UTC`.|
 |```--use-cli```| Use the Docker application when exec-ing into a container, instead of the Docker API.|
