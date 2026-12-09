@@ -205,6 +205,7 @@ impl From<Option<ConfigKeymap>> for Keymap {
             update_keymap(ck.exec, &mut keymap.exec, &mut clash);
             update_keymap(ck.filter_mode, &mut keymap.filter_mode, &mut clash);
             update_keymap(ck.force_redraw, &mut keymap.force_redraw, &mut clash);
+            update_keymap(ck.inspect, &mut keymap.inspect, &mut clash);
             update_keymap(ck.quit, &mut keymap.quit, &mut clash);
             update_keymap(ck.save_logs, &mut keymap.save_logs, &mut clash);
             update_keymap(ck.scroll_down, &mut keymap.scroll_down, &mut clash);
@@ -450,7 +451,7 @@ mod tests {
             exec: gen_v(("g", "h")),
             filter_mode: gen_v(("i", "j")),
             force_redraw: gen_v(("k", "l")),
-            inspect: gen_v(("m", "n")),
+            inspect: gen_v(("9", "0")),
             scroll_back: gen_v(("s", "t")),
             scroll_forward: gen_v(("q", "r")),
             log_search_mode: gen_v(("1", "2")),
@@ -490,7 +491,7 @@ mod tests {
             exec: (KeyCode::Char('g'), Some(KeyCode::Char('h'))),
             filter_mode: (KeyCode::Char('i'), Some(KeyCode::Char('j'))),
             force_redraw: (KeyCode::Char('k'), Some(KeyCode::Char('l'))),
-            inspect: (KeyCode::Char('i'), None),
+            inspect: (KeyCode::Char('9'), Some(KeyCode::Char('0'))),
             scroll_back: (KeyCode::Char('s'), Some(KeyCode::Char('t'))),
             scroll_forward: (KeyCode::Char('q'), Some(KeyCode::Char('r'))),
             log_search_mode: (KeyCode::Char('1'), Some(KeyCode::Char('2'))),
@@ -522,4 +523,5 @@ mod tests {
         };
         assert_eq!(expected, result);
     }
+
 }
