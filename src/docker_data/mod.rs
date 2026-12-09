@@ -180,12 +180,7 @@ impl DockerData {
     }
 
     fn should_run(spawns: &Arc<Mutex<HashSet<SpawnId>>>, spawn_id: &SpawnId) -> bool {
-        if spawns.lock().contains(spawn_id) {
-            false
-        } else {
-            spawns.lock().insert(spawn_id.clone());
-            true
-        }
+        spawns.lock().insert(spawn_id.clone())
     }
 
     // Actual method that is spawned into a tokio threa to update all the container stats
@@ -562,6 +557,16 @@ mod tests {
     use bollard::models::{ContainerCpuStats, ContainerCpuUsage};
 
     use super::*;
+
+    #[test]
+    fn test_should_run_inserts_once() {
+        let spawns = Arc::new(Mutex::new(HashSet::new()));
+        let spawn_id = SpawnId::Log(ContainerId::from("test"));
+
+        assert!(DockerData::should_run(&spawns, &spawn_id));
+        assert!(!DockerData::should_run(&spawns, &spawn_id));
+        assert_eq!(1, spawns.lock().len());
+    }
 
     fn gen_stats() -> ContainerStatsResponse {
         ContainerStatsResponse {
