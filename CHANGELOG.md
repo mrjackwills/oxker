@@ -1,3 +1,18 @@
+### Chores
++ .devcontainer updated, [026a79803b36c1e33f71b90d70b82586a70f7546]
++ dependencies updated, [b968209ecb727700f3e38a8ec64d494a4545ac1b]
++ docker postgres bump, [c880351b1e668f572c48d32e04e441ad881735bd]
++ Rust version bump to 1.97.0, [06862027e208611edcbcd1d143c5d05348ee20c6]
+
+### Features
++ SSH Docker host tunneling, `--host ssh://[user@]host[:port][/remote/socket]`, merges #91, thanks [paolo-moldovan](https://github.com/paolo-moldovan), [f82527f1a7643fa6066776775028b21aab709e70]
++ toggle visibility of stopped containers, `show_stopped` config value & `toggle_show_stopped` keymap entry, merges #99, thanks [jonas-grgt](https://github.com/jonas-grgt), [653c13f983ac150909ed6aee45865fac73ff42bb]
+
+### Fixes
++ cpu sort, closes #94, [523bc6cae78a3682c17704c2dfc15bc0626cf1db]
++ Fix Windows help panel snapshot assertions, closes #95, merges #100, thanks [MingYang Lu](https://github.com/2836048681), [ed4df248c009932790b5eea39a842a6f9dddb527]
++ only show "show stopped" when a container is stopped, [8ff1b2c021cc2d6dcd5a814210b7f81e1f12be90]
+
 # <a href='https://github.com/mrjackwills/oxker/releases/tag/v0.13.4'>v0.13.4</a>
 ### 2026-08-22
 
