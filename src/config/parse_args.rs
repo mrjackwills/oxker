@@ -37,6 +37,10 @@ pub struct Args {
     #[clap(long = "no-stderr")]
     pub no_std_err: bool,
 
+    /// Read only mode, disable container modification
+    #[clap(long = "read-only", visible_alias = "ro")]
+    pub read_only: bool,
+
     /// Display the container logs timestamp with a given timezone, default is UTC
     #[clap(long="timezone", short = None)]
     pub timezone: Option<String>,
@@ -57,17 +61,18 @@ pub struct Args {
 impl Default for Args {
     fn default() -> Self {
         Self {
-            docker_interval: 1000,
-            timestamp: true,
             color: false,
-            raw: false,
-            show_self: false,
+            config_file: None,
+            docker_interval: 1000,
             gui: true,
             host: None,
             no_std_err: true,
-            timezone: None,
+            raw: false,
+            read_only: false,
             save_dir: None,
-            config_file: None,
+            show_self: false,
+            timestamp: true,
+            timezone: None,
             use_cli: false,
         }
     }

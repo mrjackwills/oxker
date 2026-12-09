@@ -207,6 +207,7 @@ mod tests {
             in_container: false,
             keymap: Keymap::new(),
             log_search_case_sensitive: true,
+            read_only: false,
             raw_logs: false,
             show_logs: true,
             show_self: false,

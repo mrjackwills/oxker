@@ -12,6 +12,9 @@ color_logs = false
 # Show raw logs, default is to remove ansi formatting, conflicts with "color"
 raw_logs = false
 
+# Read only mode, when true command panel will be hidden, and containers can't be modified
+read_only = false
+
 # Show self (the oxker container) when running as a docker container
 show_self = false
 

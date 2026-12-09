@@ -569,7 +569,15 @@ impl AppData {
         } else {
             ""
         };
-        format!("{}{filtered}{stopped}", self.containers.get_state_title())
+        let read_only = if self.config.read_only && !self.containers.items.is_empty() {
+            " - read only"
+        } else {
+            ""
+        };
+        format!(
+            "{}{filtered}{stopped}{read_only}",
+            self.containers.get_state_title()
+        )
     }
 
     /// Select the first container

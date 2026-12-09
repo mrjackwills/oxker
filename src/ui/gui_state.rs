@@ -477,27 +477,54 @@ impl GuiState {
         }
         self.rerender.update_draw();
     }
+    // TODO test this
+
     /// Change to next selectable panel
+    /// Skip the commands panel when read-only mode is active or no containers exist
+    /// Skip the logs panel when it has no height
     pub fn selectable_panel_next(&mut self, app_data: &Arc<Mutex<AppData>>) {
-        self.selected_panel = self.selected_panel.next();
-        if (app_data.lock().get_container_len() == 0
-            && self.get_selected_panel() == SelectablePanel::Commands)
-            || (self.log_height == 0 && self.get_selected_panel() == SelectablePanel::Logs)
-        {
+        let (has_containers, read_only) = {
+            let app_data = app_data.lock();
+            (app_data.get_container_len() > 0, app_data.config.read_only)
+        };
+
+        for _ in 0..=2 {
             self.selected_panel = self.selected_panel.next();
+            let is_visible = match self.selected_panel {
+                SelectablePanel::Containers => true,
+                SelectablePanel::Commands => has_containers && !read_only,
+                SelectablePanel::Logs => self.log_height > 0,
+            };
+            if is_visible {
+                break;
+            }
         }
+
         self.rerender.update_draw();
     }
 
+    // TODO test this
     /// Change to previous selectable panel
+    /// Skip the commands panel when read-only mode is active or no containers exist
+    /// Skip the logs panel when it has no height
     pub fn selectable_panel_previous(&mut self, app_data: &Arc<Mutex<AppData>>) {
-        self.selected_panel = self.selected_panel.prev();
-        if (app_data.lock().get_container_len() == 0
-            && self.get_selected_panel() == SelectablePanel::Commands)
-            || (self.log_height == 0 && self.get_selected_panel() == SelectablePanel::Logs)
-        {
+        let (has_containers, read_only) = {
+            let app_data = app_data.lock();
+            (app_data.get_container_len() > 0, app_data.config.read_only)
+        };
+
+        for _ in 0..=2 {
             self.selected_panel = self.selected_panel.prev();
+            let is_visible = match self.selected_panel {
+                SelectablePanel::Containers => true,
+                SelectablePanel::Commands => has_containers && !read_only,
+                SelectablePanel::Logs => self.log_height > 0,
+            };
+            if is_visible {
+                break;
+            }
         }
+
         self.rerender.update_draw();
     }
 

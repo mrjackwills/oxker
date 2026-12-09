@@ -183,17 +183,18 @@ pub mod tests {
                 filter_term: filter_term.cloned(),
                 has_containers: app_data.get_container_len() > 0,
                 has_error: app_data.get_error(),
-                show_logs: gui_data.get_show_logs(),
                 info_text: gui_data.info_box_text.clone(),
                 is_loading: gui_data.is_loading(),
-                log_search: app_data.gen_log_search(),
                 loading_icon: gui_data.get_loading().to_string(),
                 log_height: gui_data.get_log_height(),
+                log_search: app_data.gen_log_search(),
                 log_title: app_data.get_log_title(),
-                scroll_title: app_data.get_scroll_title(gui_data.get_screen_width()),
                 port_max_lens: app_data.get_longest_port(),
                 ports: app_data.get_selected_ports(),
+                read_only: app_data.config.read_only,
+                scroll_title: app_data.get_scroll_title(gui_data.get_screen_width()),
                 selected_panel: gui_data.get_selected_panel(),
+                show_logs: gui_data.get_show_logs(),
                 sorted_by: app_data.get_sorted(),
                 status: gui_data.get_status(),
             }
@@ -554,6 +555,35 @@ pub mod tests {
         let colors = setup.app_data.lock().config.app_colors;
         let keymap = setup.app_data.lock().config.keymap.clone();
         setup.gui_state.lock().set_info_box("This is a test");
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        setup
+            .terminal
+            .draw(|f| {
+                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// Check that the whole layout is drawn without the command panel when in read only mode
+    fn test_draw_blocks_whole_layout_read_only() {
+        let mut setup = test_setup(160, 30, true, true);
+        setup.app_data.lock().config.read_only = true;
+
+        insert_all_chart_data(&setup);
+        insert_logs(&setup);
+        setup.app_data.lock().containers.items[0]
+            .ports
+            .push(ContainerPorts {
+                ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                private: 8003,
+                public: Some(8003),
+            });
+        let colors = setup.app_data.lock().config.app_colors;
+        let keymap = setup.app_data.lock().config.keymap.clone();
+
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
         setup
             .terminal

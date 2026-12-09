@@ -1014,4 +1014,158 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    /// show_hidden = false, but no stopped containers
+    fn test_draw_blocks_containers_stopped_hidden_none_stopped() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().config.show_stopped = false;
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &setup.app_data,
+                    setup.area,
+                    AppColors::new(),
+                    f,
+                    &fd,
+                    &setup.gui_state,
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// show_hidden = false, has stopped containers, so "stopped hidden" is visible
+    fn test_draw_blocks_containers_stopped_hidden_visible() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().containers.items[0].state = State::Exited;
+        setup.app_data.lock().toggle_show_stopped();
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &setup.app_data,
+                    setup.area,
+                    AppColors::new(),
+                    f,
+                    &fd,
+                    &setup.gui_state,
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// "hidden stopped" isn't visible when no containers running
+    fn test_draw_blocks_containers_stopped_hidden_hidden() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup.app_data.lock().containers.items = vec![];
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &setup.app_data,
+                    setup.area,
+                    AppColors::new(),
+                    f,
+                    &fd,
+                    &setup.gui_state,
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// "read only" visible when in read only mode
+    fn test_draw_blocks_containers_read_only() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().config.read_only = true;
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &setup.app_data,
+                    setup.area,
+                    AppColors::new(),
+                    f,
+                    &fd,
+                    &setup.gui_state,
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// "read only" isn't visible when no containers running
+    fn test_draw_blocks_containers_read_only_no_containers() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().config.read_only = true;
+        setup.app_data.lock().containers.items = vec![];
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &setup.app_data,
+                    setup.area,
+                    AppColors::new(),
+                    f,
+                    &fd,
+                    &setup.gui_state,
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// "hidden stopped" & "read only" visible when appropiate
+    fn test_draw_blocks_containers_stopped_hidden_read_only() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().config.read_only = true;
+        setup.app_data.lock().containers.items[0].state = State::Exited;
+        setup.app_data.lock().toggle_show_stopped();
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &setup.app_data,
+                    setup.area,
+                    AppColors::new(),
+                    f,
+                    &fd,
+                    &setup.gui_state,
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
 }

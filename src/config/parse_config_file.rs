@@ -69,6 +69,7 @@ pub struct ConfigFile {
     pub keymap: Option<ConfigKeymap>,
     pub log_search_case_sensitive: Option<bool>,
     pub raw_logs: Option<bool>,
+    pub read_only: Option<bool>,
     pub save_dir: Option<String>,
     pub show_logs: Option<bool>,
     pub show_self: Option<bool>,

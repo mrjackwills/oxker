@@ -24,6 +24,7 @@ pub struct Config {
     pub in_container: bool,
     pub keymap: Keymap,
     pub log_search_case_sensitive: bool,
+    pub read_only: bool,
     pub raw_logs: bool,
     pub dir_config: Option<PathBuf>,
     pub dir_save: Option<PathBuf>,
@@ -49,6 +50,7 @@ impl From<&Args> for Config {
             keymap: Keymap::new(),
             log_search_case_sensitive: true,
             raw_logs: args.raw,
+            read_only: args.read_only,
             dir_save: Self::try_get_logs_dir(args.save_dir.as_ref()),
             dir_config: args.config_file.as_ref().map(|i| PathBuf::from(&i)),
             show_logs: true,
@@ -75,7 +77,8 @@ impl From<(ConfigFile, Option<PathBuf>)> for Config {
             in_container: Self::check_if_in_container(),
             keymap: Keymap::from(config_file.keymap),
             log_search_case_sensitive: config_file.log_search_case_sensitive.unwrap_or(true),
-            raw_logs: config_file.raw_logs.unwrap_or(false),
+            raw_logs: config_file.raw_logs.unwrap_or_default(),
+            read_only: config_file.read_only.unwrap_or_default(),
             dir_save: Self::try_get_logs_dir(config_file.save_dir.as_ref()),
             show_logs: config_file.show_logs.unwrap_or(true),
             show_self: config_file.show_self.unwrap_or(false),
@@ -199,6 +202,10 @@ impl Config {
         if self.color_logs && self.raw_logs {
             self.raw_logs = false;
         }
+
+        if config_from_cli.read_only != default_args.read_only {
+            self.read_only = config_from_cli.read_only;
+        }
         self
     }
 
@@ -285,4 +292,6 @@ mod tests {
             assert_eq!(result, expected);
         }
     }
+
+    // TODO add test for merge_config
 }

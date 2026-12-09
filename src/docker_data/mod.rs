@@ -469,9 +469,15 @@ impl DockerData {
         while let Some(message) = self.receiver.recv().await {
             match message {
                 DockerMessage::ConfirmDelete(id) => {
-                    self.gui_state.lock().set_delete_container(Some(id));
+                    if !self.config.read_only {
+                        self.gui_state.lock().set_delete_container(Some(id));
+                    }
                 }
-                DockerMessage::Control((command, id)) => self.execute_command(command, id).await,
+                DockerMessage::Control((command, id)) => {
+                    if !self.config.read_only {
+                        self.execute_command(command, id).await
+                    }
+                }
                 DockerMessage::Exec(docker_tx) => {
                     docker_tx.send(Arc::clone(&self.docker)).ok();
                 }

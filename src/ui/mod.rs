@@ -296,6 +296,11 @@ impl Ui {
     }
 }
 
+/// Only shoe the command panel if containers running, and read_only is false
+const fn show_command_panel(fd: &FrameData) -> bool {
+    fd.has_containers && !fd.read_only
+}
+
 /// Frequent data required by multiple frame drawing functions, can reduce mutex reads by placing it all in here
 /// TODO refactor this
 #[derive(Debug, Clone)]
@@ -311,6 +316,7 @@ pub struct FrameData {
     filter_term: Option<String>,
     has_containers: bool,
     log_height: u16,
+    read_only: bool,
     show_logs: bool,
     has_error: Option<AppError>,
     info_text: Option<(String, Instant)>,
@@ -349,6 +355,7 @@ impl From<&Ui> for FrameData {
             log_title: app_data.get_log_title(),
             port_max_lens: app_data.get_longest_port(),
             ports: app_data.get_selected_ports(),
+            read_only: app_data.config.read_only,
             scroll_title: app_data.get_scroll_title(gui_data.get_screen_width()),
             selected_panel: gui_data.get_selected_panel(),
             sorted_by: app_data.get_sorted(),
@@ -370,6 +377,7 @@ fn draw_frame(
     let contains_search_logs = fd.status.contains(&Status::SearchLogs);
 
     let contains_inspect = fd.status.contains(&Status::Inspect);
+    let config = app_data.lock().config.clone();
 
     let inspect_data = app_data.lock().get_inspect_data();
     if contains_inspect && let Some(inspect_data) = inspect_data {
@@ -415,7 +423,7 @@ fn draw_frame(
         // Containers + docker commands
         let containers_commands = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints(if fd.has_containers {
+            .constraints(if show_command_panel(fd) {
                 vec![Constraint::Percentage(90), Constraint::Percentage(10)]
             } else {
                 vec![Constraint::Percentage(100)]
@@ -448,10 +456,13 @@ fn draw_frame(
             );
         }
 
-        // only draw commands + charts if there are containers
+        // only draw the commands panel when it is visible
         if let Some(rect) = containers_commands.get(1) {
             draw_blocks::commands::draw(app_data, *rect, colors, f, fd, gui_state);
+        }
 
+        // only draw charts + ports if there are containers
+        if fd.has_containers {
             // Can calculate the max string length here, and then use that to keep the ports section as small as possible (+4 for some padding + border)
             let ports_len =
                 u16::try_from(fd.port_max_lens.0 + fd.port_max_lens.1 + fd.port_max_lens.2 + 2)
@@ -475,7 +486,6 @@ fn draw_frame(
 
         // Check if error, and show popup if so
         if fd.status.contains(&Status::Help) {
-            let config = app_data.lock().config.clone();
             draw_blocks::help::draw(&config, f);
         }
     }
