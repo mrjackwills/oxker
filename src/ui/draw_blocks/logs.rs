@@ -5,7 +5,7 @@ use ratatui::{
     Frame,
     layout::{Alignment, Rect},
     style::{Modifier, Style, Stylize},
-    widgets::{List, Paragraph},
+    widgets::{List, ListState, Paragraph},
 };
 
 use crate::{
@@ -41,7 +41,7 @@ pub fn draw(
         f.render_widget(paragraph, area);
     } else {
         let padding = usize::from(area.height / 5);
-        let logs = app_data.lock().get_logs(area.as_size(), padding);
+        let (start, logs) = app_data.lock().get_logs(area.as_size(), padding);
         if logs.is_empty() {
             let mut paragraph = Paragraph::new("no logs found")
                 .block(block)
@@ -50,25 +50,28 @@ pub fn draw(
                 paragraph = paragraph.fg(colors.logs.text);
             }
             f.render_widget(paragraph, area);
-        } else if fd.color_logs {
-            let items = List::new(logs)
-                .block(block)
-                .highlight_symbol(SELECT_ARROW)
-                .scroll_padding(padding)
-                .highlight_style(Style::default().add_modifier(Modifier::BOLD));
-            // This should always return Some, as logs is not empty
-            if let Some(log_state) = app_data.lock().get_log_state() {
-                f.render_stateful_widget(items, area, log_state);
-            }
         } else {
-            let items = List::new(logs)
-                .fg(colors.logs.text)
+            let mut items = List::new(logs)
                 .block(block)
                 .highlight_symbol(SELECT_ARROW)
                 .highlight_style(Style::default().add_modifier(Modifier::BOLD));
+            if fd.color_logs {
+                items = items.scroll_padding(padding);
+            } else {
+                items = items.fg(colors.logs.text);
+            }
+
+            let mut app_data = app_data.lock();
             // This should always return Some, as logs is not empty
-            if let Some(log_state) = app_data.lock().get_log_state() {
-                f.render_stateful_widget(items, area, log_state);
+            let Some(stored_state) = app_data.get_log_state().map(|s| *s) else {
+                return;
+            };
+            let mut log_state = ListState::default()
+                .with_offset(stored_state.offset().saturating_sub(start))
+                .with_selected(stored_state.selected().map(|i| i.saturating_sub(start)));
+            f.render_stateful_widget(items, area, &mut log_state);
+            if let Some(state) = app_data.get_log_state() {
+                *state.offset_mut() = start + log_state.offset();
             }
         }
     }
@@ -373,6 +376,38 @@ mod tests {
             .unwrap();
 
         assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// A large log list only renders the visible lines, and the last line is shown
+    fn test_draw_blocks_logs_large_only_visible() {
+        let mut setup = test_setup(20, 6, true, true);
+        let logs = (1..=100)
+            .map(|i| format!("{i} line {i}"))
+            .collect::<Vec<_>>();
+        setup
+            .app_data
+            .lock()
+            .update_all_container_logs(vec![(logs, setup.ids[0].clone())]);
+
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &setup.app_data,
+                    setup.area,
+                    AppColors::new(),
+                    f,
+                    &fd,
+                    &setup.gui_state,
+                );
+            })
+            .unwrap();
+
+        let result = setup.terminal.backend().to_string();
+        assert!(result.contains("line 100"));
+        assert!(!result.contains("line 1 "));
     }
 
     #[test]

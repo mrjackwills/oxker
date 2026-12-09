@@ -854,14 +854,13 @@ impl AppData {
         }
     }
 
-    /// Get mutable Vec of current containers logs
-    pub fn get_logs(&self, size: Size, padding: usize) -> Vec<Text<'static>> {
-        // TODO put this in self.tmp_logs, and clear on logs update or container scroll
+    /// Get the logs that can be visible for the selected container, and the index of the first item
+    pub fn get_logs(&self, size: Size, padding: usize) -> (usize, Vec<Text<'static>>) {
         self.containers
             .state
             .selected()
             .and_then(|i| self.containers.items.get(i))
-            .map_or(vec![], |i| i.logs.get_visible_logs(size, padding))
+            .map_or((0, vec![]), |i| i.logs.get_visible_logs(size, padding))
     }
 
     /// Get mutable Option of the currently selected container Logs state
@@ -2319,7 +2318,7 @@ mod tests {
         assert_eq!(result.as_ref().unwrap().selected(), Some(2));
         assert_eq!(result.unwrap().offset(), 0);
 
-        let result = app_data.get_logs(
+        let (_, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 4,
@@ -2957,7 +2956,8 @@ mod tests {
     // *************** //
 
     #[test]
-    /// get_logs() returns vec of item, but the items are empty unless they are in the *visible" zone, based on height, index, and padding
+    /// get_logs() returns only the items that can be visible, based on height, index, and padding,
+    /// along with the index of the first item
     fn test_app_data_update_get_logs() {
         let (ids, containers) = gen_containers();
 
@@ -2968,68 +2968,60 @@ mod tests {
 
         app_data.update_log_by_id(logs, &ids[0]);
 
-        let result = app_data.get_logs(
+        let (start, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 10,
             },
             10,
         );
+        assert_eq!(start, 979);
+        assert_eq!(result.len(), 21);
         for (index, item) in result.iter().enumerate() {
-            if index < 979 {
-                assert_eq!(item, &Text::from(""));
-            } else {
-                assert_eq!(item, &Text::from(format!("{index}")));
-            }
+            assert_eq!(item, &Text::from(format!("{}", start + index)));
         }
 
-        let result = app_data.get_logs(
+        let (start, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 100,
             },
             20,
         );
+        assert_eq!(start, 879);
+        assert_eq!(result.len(), 121);
         for (index, item) in result.iter().enumerate() {
-            if index < 879 {
-                assert_eq!(item, &Text::from(""));
-            } else {
-                assert_eq!(item, &Text::from(format!("{index}")));
-            }
+            assert_eq!(item, &Text::from(format!("{}", start + index)));
         }
 
         app_data.log_start();
 
-        let result = app_data.get_logs(
+        let (start, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 10,
             },
             10,
         );
+        assert_eq!(start, 0);
+        assert_eq!(result.len(), 21);
         for (index, item) in result.iter().enumerate() {
-            if index > 20 {
-                assert_eq!(item, &Text::from(""));
-            } else {
-                assert_eq!(item, &Text::from(format!("{index}")));
-            }
+            assert_eq!(item, &Text::from(format!("{}", start + index)));
         }
 
         app_data.log_scroll(&ScrollDirection::Down, 250);
         app_data.log_scroll(&ScrollDirection::Down, 250);
-        let result = app_data.get_logs(
+        let (start, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 10,
             },
             10,
         );
+        assert_eq!(start, 480);
+        assert_eq!(result.len(), 41);
         for (index, item) in result.iter().enumerate() {
-            if (480..=520).contains(&index) {
-                assert_eq!(item, &Text::from(format!("{index}")));
-            } else {
-                assert_eq!(item, &Text::from(""));
-            }
+            assert_eq!(item, &Text::from(format!("{}", start + index)));
         }
     }
 }

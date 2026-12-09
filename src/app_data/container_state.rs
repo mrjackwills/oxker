@@ -999,11 +999,11 @@ impl Logs {
         })
     }
 
-    /// Get the logs vec, but instead of cloning to whole vec, only clone items within x of the currently selected index, as well as only the current screen widths number of chars
-    /// Where x is the abs different of the index plus the panel height & a padding
+    /// Get the logs that can be visible, and the index of the first item returned
+    /// Only the items within the panel height plus a padding of the selected index can be visible
     /// Take into account the char offset, so that can scroll a line
-    /// The rest can be just empty list items
-    pub fn get_visible_logs(&self, size: Size, padding: usize) -> Vec<Text<'static>> {
+    /// Return a range, so that large logs do not cost memory and time for every frame
+    pub fn get_visible_logs(&self, size: Size, padding: usize) -> (usize, Vec<Text<'static>>) {
         let current_index = self.lines.state.selected().unwrap_or_default();
         let height_padding = usize::from(size.height) + padding;
         let char_offset = if self.offset > self.max_log_len {
@@ -1012,18 +1012,17 @@ impl Logs {
             self.offset
         };
 
-        self.lines
-            .items
+        let start = current_index.saturating_sub(height_padding);
+        let end = current_index
+            .saturating_add(height_padding)
+            .saturating_add(1)
+            .min(self.lines.items.len());
+        let items = self.lines.items[start..end]
             .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                if current_index.abs_diff(index) <= height_padding {
-                    Self::format_log_line(item, char_offset, size.width)
-                } else {
-                    Text::from("")
-                }
-            })
-            .collect()
+            .map(|item| Self::format_log_line(item, char_offset, size.width))
+            .collect();
+
+        (start, items)
     }
 
     /// The rest of the methods are basically forwarding from the underlying StatefulList
@@ -1565,13 +1564,14 @@ mod tests {
         logs.insert(Text::from(input), tz, true);
 
         logs.offset = 43;
-        let result = logs.get_visible_logs(
+        let (start, result) = logs.get_visible_logs(
             Size {
                 width: 14,
                 height: 10,
             },
             10,
         );
+        assert_eq!(start, 0);
         assert_eq!(
             vec![
                 Text::from(Line::from("some long line")),
