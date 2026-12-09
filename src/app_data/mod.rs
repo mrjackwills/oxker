@@ -540,6 +540,11 @@ impl AppData {
         self.containers.items.len()
     }
 
+    /// check container list is empry, and read only, for panel next/prev commands
+    pub fn get_containers_read_only(&self) -> (bool, bool) {
+        (!self.containers.items.is_empty(), self.config.read_only)
+    }
+
     pub fn get_all_id_state(&self) -> Vec<(State, ContainerId, u64)> {
         self.containers
             .items

@@ -245,10 +245,11 @@ mod tests {
         }
 
         // Control panel now selected, should have a blue border
+        let (has_containers, read_only) = setup.app_data.lock().get_containers_read_only();
         setup
             .gui_state
             .lock()
-            .selectable_panel_next(&setup.app_data);
+            .selectable_panel_next(has_containers, read_only);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
         setup
             .terminal

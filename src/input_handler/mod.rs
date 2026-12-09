@@ -325,15 +325,19 @@ impl InputHandler {
     /// Change the the "next" selectable panel
     /// If no containers, and on Commands panel, skip to next panel, as Commands panel isn't visible in this state
     fn next_panel_key(&self) {
-        self.gui_state.lock().selectable_panel_next(&self.app_data);
+        let (has_containers, read_only) = self.app_data.lock().get_containers_read_only();
+        self.gui_state
+            .lock()
+            .selectable_panel_next(has_containers, read_only);
     }
 
     /// Change to previously selected panel
     /// Need to skip the commands planel if there no are current containers running
     fn previous_panel_key(&self) {
+        let (has_containers, read_only) = self.app_data.lock().get_containers_read_only();
         self.gui_state
             .lock()
-            .selectable_panel_previous(&self.app_data);
+            .selectable_panel_previous(has_containers, read_only);
     }
 
     fn scroll_start_key(&self) {
@@ -427,9 +431,10 @@ impl InputHandler {
                     .log_search_scroll(&ScrollDirection::Down);
                 // TODO should only do this is log_search_scroll returns some
                 // Need to wait til app_data and gui_data is combined
+                let has_containers = self.app_data.lock().get_containers_read_only().0;
                 self.gui_state
                     .lock()
-                    .set_logs_panel_selected(&self.app_data);
+                    .set_logs_panel_selected(has_containers);
                 //
             }
 
@@ -437,9 +442,10 @@ impl InputHandler {
                 self.app_data.lock().log_search_scroll(&ScrollDirection::Up);
                 // TODO should only do this is log_search_scroll returns some
                 // Need to wait til app_data and gui_data is combined
+                let has_containers = self.app_data.lock().get_containers_read_only().0;
                 self.gui_state
                     .lock()
-                    .set_logs_panel_selected(&self.app_data);
+                    .set_logs_panel_selected(has_containers);
             }
 
             // handle up and down keys

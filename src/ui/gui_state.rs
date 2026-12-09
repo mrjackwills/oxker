@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    app_data::{AppData, ContainerId, Header, ScrollDirection},
+    app_data::{ContainerId, Header, ScrollDirection},
     exec::ExecMode,
 };
 
@@ -467,10 +467,11 @@ impl GuiState {
         }
     }
 
-    pub fn set_logs_panel_selected(&mut self, app_data: &Arc<Mutex<AppData>>) {
+    /// The caller must supply the two values from app_data, so that this method
+    /// locks only gui_state, and cannot deadlock against a task that locks app_data first
+    pub fn set_logs_panel_selected(&mut self, has_containers: bool) {
         self.selected_panel = SelectablePanel::Logs;
-        if (app_data.lock().get_container_len() == 0
-            && self.get_selected_panel() == SelectablePanel::Commands)
+        if (!has_containers && self.get_selected_panel() == SelectablePanel::Commands)
             || (self.log_height == 0 && self.get_selected_panel() == SelectablePanel::Logs)
         {
             self.selected_panel = self.selected_panel.next();
@@ -482,12 +483,9 @@ impl GuiState {
     /// Change to next selectable panel
     /// Skip the commands panel when read-only mode is active or no containers exist
     /// Skip the logs panel when it has no height
-    pub fn selectable_panel_next(&mut self, app_data: &Arc<Mutex<AppData>>) {
-        let (has_containers, read_only) = {
-            let app_data = app_data.lock();
-            (app_data.get_container_len() > 0, app_data.config.read_only)
-        };
-
+    /// The caller must supply the two values from app_data, so that this method
+    /// locks only gui_state, and cannot deadlock against a task that locks app_data first
+    pub fn selectable_panel_next(&mut self, has_containers: bool, read_only: bool) {
         for _ in 0..=2 {
             self.selected_panel = self.selected_panel.next();
             let is_visible = match self.selected_panel {
@@ -507,12 +505,9 @@ impl GuiState {
     /// Change to previous selectable panel
     /// Skip the commands panel when read-only mode is active or no containers exist
     /// Skip the logs panel when it has no height
-    pub fn selectable_panel_previous(&mut self, app_data: &Arc<Mutex<AppData>>) {
-        let (has_containers, read_only) = {
-            let app_data = app_data.lock();
-            (app_data.get_container_len() > 0, app_data.config.read_only)
-        };
-
+    /// The caller must supply the two values from app_data, so that this method
+    /// locks only gui_state, and cannot deadlock against a task that locks app_data first
+    pub fn selectable_panel_previous(&mut self, has_containers: bool, read_only: bool) {
         for _ in 0..=2 {
             self.selected_panel = self.selected_panel.prev();
             let is_visible = match self.selected_panel {

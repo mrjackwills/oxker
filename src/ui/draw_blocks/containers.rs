@@ -165,10 +165,11 @@ mod tests {
         let mut setup = test_setup(40, 6, true, true);
         setup.app_data.lock().containers = StatefulList::new(vec![]);
 
+        let (has_containers, read_only) = setup.app_data.lock().get_containers_read_only();
         setup
             .gui_state
             .lock()
-            .selectable_panel_next(&setup.app_data);
+            .selectable_panel_next(has_containers, read_only);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
         let colors = setup.app_data.lock().config.app_colors;
 
@@ -195,10 +196,11 @@ mod tests {
             }
         }
 
+        let (has_containers, read_only) = setup.app_data.lock().get_containers_read_only();
         setup
             .gui_state
             .lock()
-            .selectable_panel_previous(&setup.app_data);
+            .selectable_panel_previous(has_containers, read_only);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
 
         setup
@@ -269,10 +271,11 @@ mod tests {
         }
 
         // Change selected panel, border is now no longer blue
+        let (has_containers, read_only) = setup.app_data.lock().get_containers_read_only();
         setup
             .gui_state
             .lock()
-            .selectable_panel_next(&setup.app_data);
+            .selectable_panel_next(has_containers, read_only);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
         setup
             .terminal
