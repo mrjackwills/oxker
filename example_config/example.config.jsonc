@@ -173,7 +173,7 @@
 		],
 		// Increase the height of the logs list section
 		"log_section_height_increase": [
-			"+"
+			"="
 		],
 		// Toggle visibility of the log section
 		"log_section_toggle": [
