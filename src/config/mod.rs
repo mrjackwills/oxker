@@ -177,10 +177,6 @@ impl Config {
             self.docker_interval_ms = default_args.docker_interval;
         }
 
-        if config_from_cli.raw_logs != default_args.raw {
-            self.raw_logs = config_from_cli.raw_logs;
-        }
-
         if config_from_cli.show_self != default_args.show_self {
             self.show_self = config_from_cli.show_self;
         }
