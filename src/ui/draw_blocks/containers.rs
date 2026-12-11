@@ -1146,7 +1146,7 @@ mod tests {
     }
 
     #[test]
-    /// "hidden stopped" & "read only" visible when appropiate
+    /// "hidden stopped" & "read only" visible when appropriate
     fn test_draw_blocks_containers_stopped_hidden_read_only() {
         let mut setup = test_setup(130, 6, true, true);
 

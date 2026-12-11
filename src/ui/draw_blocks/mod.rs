@@ -140,7 +140,7 @@ pub mod tests {
     use crate::{
         app_data::{AppData, ContainerId, ContainerImage, ContainerName, ContainerPorts},
         app_error::AppError,
-        docker_data::StatsData,
+        docker_data::{DockerLogsData, StatsData},
         tests::{gen_appdata, gen_containers},
         ui::{GuiState, Rerender, Status, draw_frame},
     };
@@ -160,6 +160,18 @@ pub mod tests {
     pub const COLOR_RX: Color = Color::Rgb(255, 233, 193);
     pub const COLOR_TX: Color = Color::Rgb(205, 140, 140);
     pub const COLOR_ORANGE: Color = Color::Rgb(255, 178, 36);
+
+    #[cfg(test)]
+    impl From<(Vec<String>, &ContainerId)> for DockerLogsData {
+        fn from(d: (Vec<String>, &ContainerId)) -> Self {
+            Self {
+                abridged: false,
+                id: d.1.to_owned(),
+                logs: d.0,
+                last_updated: 0,
+            }
+        }
+    }
 
     /// Crossterm displays Control as Ctrl on Windows. Consume the three extra
     /// padding spaces so the snapshot still checks the original column widths.
@@ -253,7 +265,7 @@ pub mod tests {
         setup
             .app_data
             .lock()
-            .update_all_container_logs(vec![(logs, setup.ids[0].clone())]);
+            .update_all_container_logs(vec![DockerLogsData::from((logs, &setup.ids[0]))]);
     }
 
     #[allow(clippy::cast_precision_loss)]

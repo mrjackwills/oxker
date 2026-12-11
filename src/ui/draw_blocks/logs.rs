@@ -31,7 +31,6 @@ pub fn draw(
     }
 
     if fd.status.contains(&Status::Init) {
-        // TODO change me
         let mut paragraph = Paragraph::new(format!("parsing logs {}", fd.loading_icon))
             .block(block)
             .alignment(Alignment::Center);
@@ -87,6 +86,7 @@ mod tests {
     use crate::{
         app_data::{ContainerImage, ContainerName, ScrollDirection},
         config::AppColors,
+        docker_data::DockerLogsData,
         ui::{
             FrameData, Status,
             draw_blocks::tests::{BORDER_CHARS, get_result, insert_logs, test_setup},
@@ -388,7 +388,7 @@ mod tests {
         setup
             .app_data
             .lock()
-            .update_all_container_logs(vec![(logs, setup.ids[0].clone())]);
+            .update_all_container_logs(vec![DockerLogsData::from((logs, &setup.ids[0]))]);
 
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
         setup
@@ -408,6 +408,40 @@ mod tests {
         let result = setup.terminal.backend().to_string();
         assert!(result.contains("line 100"));
         assert!(!result.contains("line 1 "));
+    }
+
+    #[test]
+    /// An abridged log panel shows the (abridged) marker in the title, issue 017
+    fn test_draw_blocks_logs_abridged() {
+        let mut setup = test_setup(52, 6, true, true);
+        let logs = (1..=3).map(|i| format!("{i} line {i}")).collect::<Vec<_>>();
+        setup
+            .app_data
+            .lock()
+            .update_all_container_logs(vec![DockerLogsData {
+                abridged: true,
+                id: setup.ids[0].clone(),
+                logs,
+                last_updated: 0,
+            }]);
+
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &setup.app_data,
+                    setup.area,
+                    AppColors::new(),
+                    f,
+                    &fd,
+                    &setup.gui_state,
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+        assert!(setup.terminal.backend().to_string().contains("(abridged)"));
     }
 
     #[test]

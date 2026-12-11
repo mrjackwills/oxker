@@ -32,6 +32,14 @@ enum SpawnId {
 const ETH0: &str = "eth0";
 const CONCURRENT_FUTURES: usize = 64;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DockerLogsData {
+    pub abridged: bool,
+    pub id: ContainerId,
+    pub logs: Vec<String>,
+    pub last_updated: u64,
+}
+
 /// Cpu & Mem stats take twice as long as the update interval to get a value, so will have two being executed at the same time
 /// SpawnId::Stats takes container_id and binate value to enable both cycles of the same container_id to be inserted into the hashmap
 /// Binate value is toggled when all handles have been spawned off
@@ -72,6 +80,15 @@ pub struct DockerData {
 }
 
 impl DockerData {
+    /// Current time as unix timestamp
+    #[allow(clippy::expect_used)]
+    fn get_system_time() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("In our known reality, this error should never occur")
+            .as_secs()
+    }
+
     /// Use docker stats to calculate current cpu usage
     #[allow(clippy::cast_precision_loss)]
     fn calculate_usage(stats: &ContainerStatsResponse) -> f64 {
@@ -272,6 +289,20 @@ impl DockerData {
         self.app_data.lock().update_summaries(output);
     }
 
+    /// Remove empty log lines and process abrdidge-ing
+    fn process_logs(logs: Vec<String>, log_len: usize) -> (Vec<String>, bool) {
+        let mut logs = logs
+            .into_iter()
+            .filter(|data| !data.trim().is_empty())
+            .collect::<Vec<_>>();
+        let abridged = log_len > 0 && logs.len() > log_len;
+        if abridged {
+            let skip = logs.len().saturating_sub(log_len);
+            logs.drain(..skip);
+        }
+        (logs, abridged)
+    }
+
     /// Update single container logs
     /// remove it from spawns hashmap when complete
     async fn update_log(
@@ -279,25 +310,37 @@ impl DockerData {
         id: ContainerId,
         since: u64,
         stderr: bool,
-    ) -> (Vec<String>, ContainerId) {
+        log_len: usize,
+    ) -> DockerLogsData {
+        let tail = if log_len == 0 && since != 0 {
+            String::from("all")
+        } else {
+            log_len.saturating_add(1).to_string()
+        };
+
         let options = Some(LogsOptions {
             stdout: true,
             stderr,
             timestamps: true,
             since: i32::try_from(since).unwrap_or_default(),
+            tail,
             ..Default::default()
         });
 
-        let mut logs = docker.logs(id.get(), options);
-        let mut output = vec![];
+        let mut logs_response = docker.logs(id.get(), options);
+        let mut logs = vec![];
 
-        while let Some(Ok(value)) = logs.next().await {
-            let data = value.to_string();
-            if !data.trim().is_empty() {
-                output.push(data);
-            }
+        while let Some(Ok(value)) = logs_response.next().await {
+            logs.push(value.to_string());
         }
-        (output, id)
+
+        let (logs, abridged) = Self::process_logs(logs, log_len);
+        DockerLogsData {
+            logs,
+            id,
+            last_updated: Self::get_system_time(),
+            abridged,
+        }
     }
 
     /// Update all logs, use a future iter stream
@@ -308,6 +351,7 @@ impl DockerData {
         spawns: Arc<Mutex<HashSet<SpawnId>>>,
         std_err: bool,
         tx: Option<tokio::sync::mpsc::Sender<()>>,
+        config_log_len: usize,
     ) {
         let data = futures::stream::iter(all_ids)
             .map(|(_state, id, since)| {
@@ -316,7 +360,8 @@ impl DockerData {
                 let should_run = Self::should_run(&spawns, &spawn_id);
                 async move {
                     if should_run {
-                        let data = Self::update_log(docker, id, since, std_err).await;
+                        let data =
+                            Self::update_log(docker, id, since, std_err, config_log_len).await;
                         spawns.lock().remove(&spawn_id);
                         Some(data)
                     } else {
@@ -352,6 +397,7 @@ impl DockerData {
             Arc::clone(&self.spawns),
             self.config.show_std_err,
             Some(tx),
+            self.config.log_length,
         ));
         rx.recv_many(&mut vec![], 2).await;
         self.gui_state.lock().status_del(Status::Init);
@@ -383,6 +429,7 @@ impl DockerData {
                 spawns,
                 self.config.show_std_err,
                 None,
+                self.config.log_length,
             ));
         }
         self.update_all_container_stats(None);
@@ -749,5 +796,46 @@ mod tests {
         });
         let cpu_percentage = DockerData::calculate_usage(&stats);
         assert_eq!(175.0, cpu_percentage);
+    }
+
+    #[test]
+    /// A log length of 0 keeps every line and is never abridged
+    fn test_process_logs_limitless() {
+        let logs = vec![String::from("1"), String::from("2"), String::from("3")];
+        let (result, abridged) = DockerData::process_logs(logs, 0);
+        assert_eq!(result, ["1", "2", "3"]);
+        assert!(!abridged);
+    }
+
+    #[test]
+    /// A log length at or below the number of lines keeps every line
+    fn test_process_logs_at_or_below_limit() {
+        let logs = vec![String::from("1"), String::from("2")];
+        let (result, abridged) = DockerData::process_logs(logs, 2);
+        assert_eq!(result, ["1", "2"]);
+        assert!(!abridged);
+    }
+
+    #[test]
+    /// A log length below the number of lines keeps only the final lines
+    fn test_process_logs_above_limit() {
+        let logs = vec![String::from("1"), String::from("2"), String::from("3")];
+        let (result, abridged) = DockerData::process_logs(logs, 2);
+        assert_eq!(result, ["2", "3"]);
+        assert!(abridged);
+    }
+
+    #[test]
+    /// Empty lines are removed and do not set the abridged flag, see issue 004
+    fn test_process_logs_empty_lines_not_counted() {
+        let logs = vec![
+            String::from("1"),
+            String::new(),
+            String::from("   "),
+            String::from("2"),
+        ];
+        let (result, abridged) = DockerData::process_logs(logs, 2);
+        assert_eq!(result, ["1", "2"]);
+        assert!(!abridged);
     }
 }

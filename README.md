@@ -136,12 +136,13 @@ Available command line arguments
 
 | argument|result|
 |--|--|
-|```-d [number]```| Set the minimum update interval for docker information in milliseconds. Values less than 1000 are ignored. Defaults to 1000 (1 second).|
-|```-r```| Show raw logs. By default, removes ANSI formatting (conflicts with `-c`).|
 |```-c```| Attempt to color the logs (conflicts with `-r`).|
+|```-r```| Show raw logs. By default, removes ANSI formatting (conflicts with `-c`).|
 |```-t```| Remove timestamps from each log entry.|
-|```-s```| If running via Docker, will display the oxker container.|
 |```-g```| No TUI, essentially a debugging mode with limited functionality, for now.|
+|```-s```| If running via Docker, will display the oxker container.|
+|```-d [number]```| Set the minimum update interval for docker information in milliseconds. Values less than 1000 are ignored. Defaults to 1000 (1 second).|
+|```-l [number]```| Set the maximum number of log lines initially stored & displayed for each container. Defaults to 25000. Warning - 0 is unlimited. |
 |```--config-file [string]```| Location of a `config.toml`/`config.json`/`config.jsonc`. By default will check the users local config directory.|
 |```--host [string]```| Connect to Docker with a custom hostname. Defaults to `/var/run/docker.sock`. Will use `$DOCKER_HOST` environment variable if set. Remote hosts can be reached over ssh with `ssh://[user@]host[:port][/remote/socket]`, see [SSH](#ssh).|
 |```--no-stderr```| Do not include stderr output in logs.|

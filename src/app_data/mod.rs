@@ -2,11 +2,7 @@ use bollard::models::{ContainerInspectResponse, ContainerSummary};
 use core::fmt;
 use parking_lot::Mutex;
 use ratatui::{layout::Size, text::Text, widgets::ListState};
-use std::{
-    hash::Hash,
-    sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{hash::Hash, sync::Arc};
 
 mod container_state;
 
@@ -14,7 +10,7 @@ use crate::{
     ENTRY_POINT,
     app_error::AppError,
     config::Config,
-    docker_data::StatsData,
+    docker_data::{DockerLogsData, StatsData},
     ui::{GuiState, Rerender, Status, log_sanitizer},
 };
 pub use container_state::*;
@@ -204,15 +200,6 @@ impl AppData {
             rerender: Arc::clone(redraw),
             sorted_by: None,
         }
-    }
-
-    /// Current time as unix timestamp
-    #[allow(clippy::expect_used)]
-    fn get_systemtime() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("In our known reality, this error should never occur")
-            .as_secs()
     }
 
     pub fn clear_inspect_data(&mut self) {
@@ -545,6 +532,7 @@ impl AppData {
         (!self.containers.items.is_empty(), self.config.read_only)
     }
 
+    /// For docker logs updates, get the state, id, and time last updated
     pub fn get_all_id_state(&self) -> Vec<(State, ContainerId, u64)> {
         self.containers
             .items
@@ -791,7 +779,13 @@ impl AppData {
                 } else {
                     format!("{logs_len} ")
                 };
-                format!("{}- {} - {}", prefix, ci.name.get(), ci.image.get())
+                format!(
+                    "{}{}- {} - {}",
+                    prefix,
+                    ci.logs.get_abridged_title_text(),
+                    ci.name.get(),
+                    ci.image.get()
+                )
             })
     }
 
@@ -1138,14 +1132,14 @@ impl AppData {
         }
     }
 
-    pub fn update_all_container_logs(&mut self, data: Vec<(Vec<String>, ContainerId)>) {
+    pub fn update_all_container_logs(&mut self, data: Vec<DockerLogsData>) {
         for i in data {
-            self.update_log_by_id(i.0, &i.1);
+            self.update_log_by_id(i);
         }
         self.rerender.update_draw();
     }
     /// Update logs of a given container, based on id
-    fn update_log_by_id(&mut self, logs: Vec<String>, id: &ContainerId) {
+    fn update_log_by_id(&mut self, docker_data: DockerLogsData) {
         let color = self.config.color_logs;
         let raw = self.config.raw_logs;
         let format = self.config.timestamp_format.clone();
@@ -1155,14 +1149,19 @@ impl AppData {
 
         let show_timestamp = self.config.show_timestamp;
 
-        if let Some(container) = self.get_any_container_by_id(id)
+        if let Some(container) = self.get_any_container_by_id(&docker_data.id)
             && !container.is_oxker
         {
-            container.last_updated = Self::get_systemtime();
+            container.last_updated = docker_data.last_updated;
             let current_len = container.logs.len();
-            for mut i in logs {
+            if docker_data.abridged {
+                container.logs.set_abridged();
+            }
+            // Want to take the final x number of logs, if since == 0
+            for mut i in docker_data.logs {
                 let (log_tz, log_content) = LogsTz::splitter(i.as_str());
                 if show_timestamp {
+                    // maybe only format the visible section, and the rest get formatted on demand?
                     i = format!(
                         "{} {}",
                         log_tz
@@ -1173,14 +1172,15 @@ impl AppData {
                 } else {
                     i = log_content;
                 }
-                let lines = if color {
+                let i = if color {
                     log_sanitizer::colorize_logs(&i)
                 } else if raw {
                     log_sanitizer::raw(&i)
                 } else {
                     log_sanitizer::remove_ansi(&i)
                 };
-                container.logs.insert(Text::from(lines), log_tz, cs);
+
+                container.logs.insert(Text::from(i), log_tz, cs);
             }
 
             // Set the logs selected row for each container
@@ -1191,9 +1191,6 @@ impl AppData {
                 container.logs.end();
             }
         }
-        // if self.is_selected_container(id) {
-        // self.rerender.update_draw();
-        // }
     }
 }
 
@@ -2256,7 +2253,8 @@ mod tests {
 
         // On last line of logs
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
-        app_data.update_log_by_id(logs, &ids[0]);
+
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
         let result = app_data.get_log_title();
         assert_eq!(result, " 3/3 - container_1 - image_1");
 
@@ -2288,7 +2286,7 @@ mod tests {
 
         // On last line of logs
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
-        app_data.update_log_by_id(logs, &ids[1]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[1])));
         let result = app_data.get_log_title();
         assert_eq!(result, " 3/3 - container_2 - image_2");
 
@@ -2311,7 +2309,7 @@ mod tests {
         app_data.containers_start();
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
 
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         let result = app_data.get_log_state();
         assert!(result.is_some());
@@ -2338,7 +2336,7 @@ mod tests {
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
         app_data.containers_start();
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         app_data.log_start();
 
@@ -2358,7 +2356,7 @@ mod tests {
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
         app_data.containers_start();
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         app_data.log_start();
 
@@ -2388,7 +2386,7 @@ mod tests {
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
         app_data.containers_start();
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         app_data.log_start();
 
@@ -2436,7 +2434,7 @@ mod tests {
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
         app_data.containers_start();
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         app_data.log_end();
 
@@ -2943,8 +2941,7 @@ mod tests {
         containers[0].is_oxker = true;
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
-
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
         app_data.log_start();
 
         let result = app_data.get_log_state();
@@ -2966,7 +2963,7 @@ mod tests {
         app_data.containers_start();
         let logs = (0..=999).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
 
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         let (start, result) = app_data.get_logs(
             Size {

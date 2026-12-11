@@ -724,15 +724,16 @@ impl LogsTz {
 /// stateful list dependent on whether the timestamp is in the HashSet or not
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logs {
+    abridged: bool,
+    adjust_max_width_text_len: usize,
+    adjusted_max_width: usize,
     lines: StatefulList<Text<'static>>,
-    tz: HashSet<LogsTz>,
+    max_log_len: usize,
+    max_offset: usize,
+    offset: usize,
     search_results: Vec<usize>,
     search_term: Option<String>,
-    offset: usize,
-    max_offset: usize,
-    max_log_len: usize,
-    adjusted_max_width: usize,
-    adjust_max_width_text_len: usize,
+    tz: HashSet<LogsTz>,
 }
 
 impl Default for Logs {
@@ -740,15 +741,16 @@ impl Default for Logs {
         let mut lines = StatefulList::new(vec![]);
         lines.end();
         Self {
-            lines,
-            tz: HashSet::new(),
-            offset: 0,
-            max_offset: 0,
-            search_term: None,
-            search_results: vec![],
-            adjusted_max_width: 0,
+            abridged: false,
             adjust_max_width_text_len: 0,
+            adjusted_max_width: 0,
+            lines,
             max_log_len: 0,
+            max_offset: 0,
+            offset: 0,
+            search_results: vec![],
+            search_term: None,
+            tz: HashSet::new(),
         }
     }
 }
@@ -920,6 +922,15 @@ impl Logs {
     pub fn search_term_clear(&mut self) {
         self.search_term = None;
         self.search_results.clear();
+    }
+
+    pub fn set_abridged(&mut self) {
+        self.abridged = true;
+    }
+
+    /// Return (abridged) if logs are abridged
+    pub fn get_abridged_title_text(&self) -> &'static str {
+        if self.abridged { "(abridged) " } else { "" }
     }
 
     /// Only allow a new log line to be inserted if the log timestamp isn't in the tz HashSet

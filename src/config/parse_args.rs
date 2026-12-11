@@ -1,18 +1,12 @@
 use clap::Parser;
 use serde::Deserialize;
 
+use super::DEFAULT_LOG_LENGTH;
+
 #[derive(Parser, Debug, Clone, Deserialize)]
 #[allow(clippy::struct_excessive_bools)]
 #[command(version, about)]
 pub struct Args {
-    /// Docker update interval in ms, minimum effectively 1000
-    #[clap(short = 'd', value_name = "ms", default_value_t = 1000)]
-    pub docker_interval: u32,
-
-    /// Remove timestamps from Docker logs
-    #[clap(short = 't')]
-    pub timestamp: bool,
-
     /// Attempt to colorize the logs, conflicts with "-r"
     #[clap(short = 'c', conflicts_with = "raw")]
     pub color: bool,
@@ -21,13 +15,25 @@ pub struct Args {
     #[clap(short = 'r', conflicts_with = "color")]
     pub raw: bool,
 
+    /// Remove timestamps from Docker logs
+    #[clap(short = 't')]
+    pub timestamp: bool,
+
+    /// Won't draw gui - for debugging - mostly pointless
+    #[clap(short = 'g')]
+    pub gui: bool,
+
     /// Show self when running as a docker container
     #[clap(short = 's')]
     pub show_self: bool,
 
-    /// Don't draw gui - for debugging - mostly pointless
-    #[clap(short = 'g')]
-    pub gui: bool,
+    /// Docker update interval in ms, minimum effectively 1000
+    #[clap(short = 'd', value_name = "ms", default_value_t = 1000)]
+    pub docker_interval: u32,
+
+    /// Maximum number of log lines initially stored & displayed for each container. 0 as infinite
+    #[clap(short = 'l', value_name = "length", default_value_t = DEFAULT_LOG_LENGTH)]
+    pub log_length: usize,
 
     /// Docker host, defaults to `/var/run/docker.sock`
     #[clap(long, short = None)]
@@ -66,6 +72,7 @@ impl Default for Args {
             docker_interval: 1000,
             gui: true,
             host: None,
+            log_length: DEFAULT_LOG_LENGTH,
             no_std_err: true,
             raw: false,
             read_only: false,

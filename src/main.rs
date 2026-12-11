@@ -190,7 +190,7 @@ mod tests {
             AppData, ContainerId, ContainerItem, ContainerPorts, ContainerStatus, Filter,
             RunningState, State, StatefulList,
         },
-        config::{AppColors, Config, Keymap},
+        config::{AppColors, Config, DEFAULT_LOG_LENGTH, Keymap},
         ui::Rerender,
     };
 
@@ -206,6 +206,7 @@ mod tests {
             host: None,
             in_container: false,
             keymap: Keymap::new(),
+            log_length: DEFAULT_LOG_LENGTH,
             log_search_case_sensitive: true,
             read_only: false,
             raw_logs: false,

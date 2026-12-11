@@ -6,6 +6,9 @@
 # Docker update interval in ms, minimum effectively 1000
 docker_interval = 1000
 
+# Maximum number of log lines initially stored & displayed for each container. Warning - 0 is unlimited
+log_length = 25000
+
 # Attempt to colorize the logs, conflicts with "raw"
 color_logs = false
 
@@ -27,7 +30,7 @@ show_std_err = true
 # Show a timestamp for every log entry
 show_timestamp = true
 
-# Don't draw gui - for debugging - mostly pointless
+# When false, won't draw gui - for debugging - mostly pointless
 gui = true
 
 # Docker host location. Will take priority over a DOCKER_HOST env.
