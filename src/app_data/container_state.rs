@@ -934,14 +934,10 @@ impl Logs {
     }
 
     /// Only allow a new log line to be inserted if the log timestamp isn't in the tz HashSet
-    pub fn insert(&mut self, line: Text<'static>, tz: LogsTz, case_sensitive: bool) {
+    pub fn insert(&mut self, line: Text<'static>, tz: LogsTz) {
         if self.tz.insert(tz) {
             self.max_log_len = self.max_log_len.max(line.width());
             self.lines.items.push(line);
-            // Maybe - Ideally we'd re-render here
-            if self.search_term.is_some() {
-                self.search(case_sensitive, false);
-            }
         }
     }
 
@@ -1489,9 +1485,9 @@ mod tests {
         let mut logs = Logs::default();
         let line = log_sanitizer::remove_ansi(input);
 
-        logs.insert(Text::from(line.clone()), tz.clone(), true);
-        logs.insert(Text::from(line.clone()), tz.clone(), true);
-        logs.insert(Text::from(line), tz, true);
+        logs.insert(Text::from(line.clone()), tz.clone());
+        logs.insert(Text::from(line.clone()), tz.clone());
+        logs.insert(Text::from(line), tz);
 
         assert_eq!(logs.lines.items.len(), 1);
 
@@ -1499,9 +1495,9 @@ mod tests {
         let (tz, _) = LogsTz::splitter(input);
         let line = log_sanitizer::remove_ansi(input);
 
-        logs.insert(Text::from(line.clone()), tz.clone(), true);
-        logs.insert(Text::from(line.clone()), tz.clone(), true);
-        logs.insert(Text::from(line), tz, true);
+        logs.insert(Text::from(line.clone()), tz.clone());
+        logs.insert(Text::from(line.clone()), tz.clone());
+        logs.insert(Text::from(line), tz);
 
         assert_eq!(logs.lines.items.len(), 2);
     }
@@ -1564,15 +1560,15 @@ mod tests {
 
         let input = "2023-01-14T19:13:30.783138328Z Hello world some long line".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         let input = "2023-01-14T19:13:31.783138328Z Hello world some line".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         let input = "2023-01-14T19:13:32.783138328Z Hello world".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         logs.offset = 43;
         let (start, result) = logs.get_visible_logs(
@@ -1603,14 +1599,14 @@ mod tests {
 
         let input = "short".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         let result = logs.get_scroll_title(10);
         assert!(result.is_none());
 
         let input = "2023-01-14T19:13:30.783138328Z Hello world some long line".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         let result = logs.get_scroll_title(10);
         assert_eq!(result, Some("    0/51 → ".to_owned()));
@@ -1639,7 +1635,7 @@ mod tests {
                 format!("{i}, Hello world some long line {i}")
             };
             let (tz, _) = LogsTz::splitter(&input);
-            logs.insert(Text::from(input), tz, true);
+            logs.insert(Text::from(input), tz);
         }
 
         logs.search_term_push('H', true);
@@ -1650,6 +1646,60 @@ mod tests {
     }
 
     #[test]
+    /// insert does not search, so a batch needs only one search
+    fn test_logsearch_after_batch_insert() {
+        let mut logs = Logs::default();
+
+        logs.search_term_push('H', true);
+        assert!(logs.search_results.is_empty());
+
+        for i in 1..=5 {
+            let input = if i % 2 == 0 {
+                format!("{i}, hello world {i}")
+            } else {
+                format!("{i}, Hello world {i}")
+            };
+            let (tz, _) = LogsTz::splitter(&input);
+            logs.insert(Text::from(input), tz);
+        }
+
+        // A new line does not run a search
+        assert!(logs.search_results.is_empty());
+
+        logs.search(true, false);
+        assert_eq!(logs.search_results, [0, 2, 4]);
+    }
+
+    #[test]
+    /// search_results are correct after a term change and after a new batch
+    fn test_logsearch_term_change_and_new_batch() {
+        let mut logs = Logs::default();
+
+        for (i, word) in ["alpha", "byte", "alphabet"].iter().enumerate() {
+            let input = format!("2023-01-14T19:13:3{i}.783138328Z {word}");
+            let (tz, _) = LogsTz::splitter(&input);
+            logs.insert(Text::from(input), tz);
+        }
+
+        logs.search_term_push('a', true);
+        assert_eq!(logs.search_results, [0, 2]);
+
+        let input = "2023-01-14T19:13:33.783138328Z gamma";
+        let (tz, _) = LogsTz::splitter(input);
+        logs.insert(Text::from(input.to_owned()), tz);
+
+        // The results are stale until the next search
+        assert_eq!(logs.search_results, [0, 2]);
+
+        logs.search(true, false);
+        assert_eq!(logs.search_results, [0, 2, 3]);
+
+        logs.search_term_clear();
+        logs.search_term_push('b', true);
+        assert_eq!(logs.search_results, [1, 2]);
+    }
+
+    #[test]
     /// Test the LogSearch::From() methods
     fn test_logsearch_from() {
         let mut logs = Logs::default();
@@ -1657,7 +1707,7 @@ mod tests {
         for i in 1..=10 {
             let input = format!("{i}, Hello world some long line {i}");
             let (tz, _) = LogsTz::splitter(&input);
-            logs.insert(Text::from(input), tz, true);
+            logs.insert(Text::from(input), tz);
         }
 
         let log_search = LogSearch::from(&logs);

@@ -1154,6 +1154,7 @@ impl AppData {
         {
             container.last_updated = docker_data.last_updated;
             let current_len = container.logs.len();
+            let has_new_lines = !docker_data.logs.is_empty();
             if docker_data.abridged {
                 container.logs.set_abridged();
             }
@@ -1180,7 +1181,12 @@ impl AppData {
                     log_sanitizer::remove_ansi(&i)
                 };
 
-                container.logs.insert(Text::from(i), log_tz, cs);
+                container.logs.insert(Text::from(i), log_tz);
+            }
+
+            // Search once for the whole batch, not once per inserted line
+            if has_new_lines {
+                container.logs.search(cs, false);
             }
 
             // Set the logs selected row for each container

@@ -537,6 +537,7 @@ impl DockerData {
                 DockerMessage::Exec(docker_tx) => {
                     docker_tx.send(Arc::clone(&self.docker)).ok();
                 }
+                // TODO merge these two for the time being?
                 DockerMessage::UpdateEverything => self.update_everything().await,
                 DockerMessage::UpdateSelectedLog => self.update_everything().await,
                 DockerMessage::Inspect(id) => {
