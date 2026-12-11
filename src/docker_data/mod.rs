@@ -324,7 +324,7 @@ impl DockerData {
         stderr: bool,
         log_len: usize,
     ) -> DockerLogsData {
-        let tail = if log_len == 0 && since != 0 {
+        let tail = if log_len == 0 || since != 0 {
             String::from("all")
         } else {
             log_len.saturating_add(1).to_string()
