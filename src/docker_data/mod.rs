@@ -1,5 +1,6 @@
 use bollard::{
     Docker,
+    models::ContainerNetworkStats,
     models::ContainerStatsResponse,
     models::ContainerSummary,
     query_parameters::{
@@ -9,7 +10,11 @@ use bollard::{
 };
 use futures_util::StreamExt;
 use parking_lot::Mutex;
-use std::{collections::HashSet, hash::Hash, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    hash::Hash,
+    sync::Arc,
+};
 use tokio::sync::mpsc::{Receiver, Sender};
 use uuid::Uuid;
 
@@ -29,7 +34,6 @@ enum SpawnId {
     Log(ContainerId),
 }
 
-const ETH0: &str = "eth0";
 const CONCURRENT_FUTURES: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +135,21 @@ impl DockerData {
         cpu_percentage
     }
 
+    /// Total the rx and tx bytes of every interface, not just eth0
+    /// Not tested in podman
+    fn sum_network_traffic(
+        networks: Option<&HashMap<String, ContainerNetworkStats>>,
+    ) -> (u64, u64) {
+        networks.map_or((0, 0), |i| {
+            i.values().fold((0, 0), |(total_rx, total_tx), x| {
+                (
+                    total_rx.saturating_add(x.rx_bytes.unwrap_or_default()),
+                    total_tx.saturating_add(x.tx_bytes.unwrap_or_default()),
+                )
+            })
+        })
+    }
+
     /// Get a single docker stat in order to update mem and cpu usage
     /// remove if from spawns hashmap when complete
     async fn update_container_stats(
@@ -173,14 +192,7 @@ impl DockerData {
             (None, None)
         };
 
-        let (rx, tx) = stats.networks.as_ref().map_or((0, 0), |i| {
-            i.get(ETH0).map_or((0, 0), |x| {
-                (
-                    x.rx_bytes.unwrap_or_default(),
-                    x.tx_bytes.unwrap_or_default(),
-                )
-            })
-        });
+        let (rx, tx) = Self::sum_network_traffic(stats.networks.as_ref());
 
         Some(StatsData {
             container_id: container_id.to_owned(),
@@ -601,7 +613,7 @@ impl DockerData {
 #[allow(clippy::float_cmp)]
 mod tests {
 
-    use bollard::models::{ContainerCpuStats, ContainerCpuUsage};
+    use bollard::models::{ContainerCpuStats, ContainerCpuUsage, ContainerNetworkStats};
 
     use super::*;
 
@@ -837,5 +849,36 @@ mod tests {
         let (result, abridged) = DockerData::process_logs(logs, 2);
         assert_eq!(result, ["1", "2"]);
         assert!(!abridged);
+    }
+
+    fn gen_network_stats(rx: Option<u64>, tx: Option<u64>) -> ContainerNetworkStats {
+        ContainerNetworkStats {
+            rx_bytes: rx,
+            tx_bytes: tx,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    /// Single interface sums correctly
+    fn test_sum_network_traffic_single() {
+        let networks = HashMap::from([(
+            String::from("eth0"),
+            gen_network_stats(Some(100), Some(200)),
+        )]);
+        assert_eq!(DockerData::sum_network_traffic(Some(&networks)), (100, 200));
+    }
+
+    #[test]
+    /// Multiple interfacess summed correctly
+    fn test_sum_network_traffic_multiple() {
+        let networks = HashMap::from([
+            (
+                String::from("eth0"),
+                gen_network_stats(Some(100), Some(200)),
+            ),
+            (String::from("eth1"), gen_network_stats(Some(40), Some(80))),
+        ]);
+        assert_eq!(DockerData::sum_network_traffic(Some(&networks)), (140, 280));
     }
 }
