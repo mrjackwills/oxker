@@ -17,7 +17,7 @@ use crate::{
 
 fn make_chart<'a, T: Stats + Display>(
     state: State,
-    colors: AppColors,
+    colors: &AppColors,
     dataset: Vec<Dataset<'a>>,
     current_rx: &'a T,
     max_rx: &'a T,
@@ -87,7 +87,7 @@ fn make_chart<'a, T: Stats + Display>(
 }
 
 /// Draw bandwidth chart
-pub fn draw(area: Rect, colors: AppColors, f: &mut Frame, fd: &FrameData) {
+pub fn draw(area: Rect, colors: &AppColors, f: &mut Frame, fd: &FrameData) {
     if let Some(x) = fd.chart_data.as_ref() {
         let mut dataset = vec![
             Dataset::default()
@@ -210,7 +210,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -284,7 +284,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -363,7 +363,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -444,7 +444,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -515,7 +515,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -561,7 +561,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -635,7 +635,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, colors, f, &fd);
+                super::draw(setup.area, &colors, f, &fd);
             })
             .unwrap();
 

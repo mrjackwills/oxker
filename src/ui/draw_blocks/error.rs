@@ -19,7 +19,7 @@ const SUFFIX_QUIT: &str = "quit oxker";
 
 /// Draw an error popup over whole screen
 pub fn draw(
-    colors: AppColors,
+    colors: &AppColors,
     error: &AppError,
     f: &mut Frame,
     host: Option<String>,
@@ -117,7 +117,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     &AppError::DockerConnect,
                     f,
                     None,
@@ -152,7 +152,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     &AppError::DockerConnect,
                     f,
                     Some("/test/host.sock".to_owned()),
@@ -187,7 +187,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     &AppError::DockerExec,
                     f,
                     None,
@@ -229,7 +229,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    colors,
+                    &colors,
                     &AppError::DockerExec,
                     f,
                     None,
@@ -271,7 +271,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     &AppError::DockerExec,
                     f,
                     None,
@@ -295,7 +295,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     &AppError::DockerExec,
                     f,
                     None,
@@ -319,7 +319,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     &AppError::DockerExec,
                     f,
                     None,

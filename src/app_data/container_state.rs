@@ -304,7 +304,7 @@ impl State {
         }
     }
     /// Color of the state for the containers section
-    pub const fn get_color(self, colors: AppColors) -> Color {
+    pub const fn get_color(self, colors: &AppColors) -> Color {
         match self {
             Self::Dead => colors.container_state.dead,
             Self::Exited => colors.container_state.exited,
@@ -435,7 +435,7 @@ pub enum DockerCommand {
 }
 
 impl DockerCommand {
-    pub const fn get_color(self, colors: AppColors) -> Color {
+    pub const fn get_color(self, colors: &AppColors) -> Color {
         match self {
             Self::Pause => colors.commands.pause,
             Self::Restart => colors.commands.restart,

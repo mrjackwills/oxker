@@ -20,7 +20,7 @@ use super::{SELECT_ARROW, generate_block};
 pub fn draw(
     app_data: &Arc<Mutex<AppData>>,
     area: Rect,
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
     fd: &FrameData,
     gui_state: &Arc<Mutex<GuiState>>,
@@ -106,7 +106,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -148,7 +148,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
                     &setup.gui_state,
@@ -181,7 +181,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -226,7 +226,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -266,7 +266,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -307,7 +307,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -323,7 +323,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -367,7 +367,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -397,7 +397,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -432,7 +432,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -463,7 +463,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
                     &setup.gui_state,
@@ -490,7 +490,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
                     &setup.gui_state,
@@ -523,7 +523,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -549,7 +549,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -586,7 +586,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
                     &setup.gui_state,
@@ -617,7 +617,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
                     &setup.gui_state,

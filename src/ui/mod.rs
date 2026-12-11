@@ -30,11 +30,11 @@ pub use self::color_match::*;
 pub use self::gui_state::{DeleteButton, GuiState, SelectablePanel, Status};
 use crate::{
     app_data::{
-        AppData, ChartsData, Columns, ContainerId, ContainerPorts, FilterBy, Header, LogSearch,
-        SortedOrder, State,
+        AppData, ChartsData, Columns, ContainerId, ContainerPorts, FilterBy, Header, InspectData,
+        LogSearch, SortedOrder, State,
     },
     app_error::AppError,
-    config::{AppColors, Keymap},
+    config::Config,
     input_handler::InputMessages,
 };
 
@@ -44,6 +44,7 @@ const POLL_RATE: Duration = std::time::Duration::from_millis(50);
 
 pub struct Ui {
     app_data: Arc<Mutex<AppData>>,
+    config: Config,
     cursor_position: Position,
     gui_state: Arc<Mutex<GuiState>>,
     input_tx: Sender<InputMessages>,
@@ -77,8 +78,10 @@ impl Ui {
         match Self::setup_terminal() {
             Ok(mut terminal) => {
                 let cursor_position = terminal.get_cursor_position().unwrap_or_default();
+                let config = app_data.lock().config.clone();
                 let mut ui = Self {
                     app_data,
+                    config,
                     cursor_position,
                     gui_state,
                     input_tx,
@@ -152,7 +155,7 @@ impl Ui {
                     .terminal
                     .draw(|f| {
                         draw_blocks::error::draw(
-                            colors,
+                            &colors,
                             &AppError::DockerConnect,
                             f,
                             host.clone(),
@@ -223,8 +226,6 @@ impl Ui {
 
     /// The loop for drawing the main UI to the terminal
     async fn gui_loop(&mut self) -> Result<(), AppError> {
-        let colors = self.app_data.lock().config.app_colors;
-        let keymap = self.app_data.lock().config.keymap.clone();
         let docker_interval_ms = u128::from(self.app_data.lock().config.docker_interval_ms);
         let mut drawn_at = std::time::Instant::now();
 
@@ -244,7 +245,7 @@ impl Ui {
                 if self
                     .terminal
                     .draw(|frame| {
-                        draw_frame(&self.app_data, colors, &keymap, frame, &fd, &self.gui_state);
+                        draw_frame(&self.app_data, &self.config, frame, &fd, &self.gui_state);
                     })
                     .is_err()
                 {
@@ -314,27 +315,29 @@ pub struct FrameData {
     color_logs: bool,
     columns: Columns,
     container_title: String,
-    log_search: Option<LogSearch>,
     delete_confirm: Option<ContainerId>,
     filter_by: FilterBy,
     filter_term: Option<String>,
     has_containers: bool,
-    log_height: u16,
-    read_only: bool,
-    show_logs: bool,
     has_error: Option<AppError>,
     info_text: Option<(String, Instant)>,
+    inspect_data: Option<InspectData>,
     is_loading: bool,
     loading_icon: String,
+    log_height: u16,
+    log_search: Option<LogSearch>,
     log_title: String,
     port_max_lens: (usize, usize, usize),
     ports: Option<(Vec<ContainerPorts>, State)>,
-    selected_panel: SelectablePanel,
+    read_only: bool,
     scroll_title: Option<String>,
+    selected_panel: SelectablePanel,
+    show_logs: bool,
     sorted_by: Option<(Header, SortedOrder)>,
     status: HashSet<Status>,
 }
 
+// TODO refactor this?
 impl From<&Ui> for FrameData {
     fn from(ui: &Ui) -> Self {
         let (mut app_data, gui_data) = (ui.app_data.lock(), ui.gui_state.lock());
@@ -353,6 +356,7 @@ impl From<&Ui> for FrameData {
             has_error: app_data.get_error(),
             info_text: gui_data.info_box_text.clone(),
             is_loading: gui_data.is_loading(),
+            inspect_data: app_data.get_inspect_data(),
             show_logs: gui_data.get_show_logs(),
             loading_icon: gui_data.get_loading().to_string(),
             log_height: gui_data.get_log_height(),
@@ -371,21 +375,23 @@ impl From<&Ui> for FrameData {
 /// Draw the main ui to a frame of the terminal
 fn draw_frame(
     app_data: &Arc<Mutex<AppData>>,
-    colors: AppColors,
-    keymap: &Keymap,
+    config: &Config,
     f: &mut Frame,
     fd: &FrameData,
     gui_state: &Arc<Mutex<GuiState>>,
 ) {
     let contains_filter = fd.status.contains(&Status::Filter);
     let contains_search_logs = fd.status.contains(&Status::SearchLogs);
-
     let contains_inspect = fd.status.contains(&Status::Inspect);
-    let config = app_data.lock().config.clone();
 
-    let inspect_data = app_data.lock().get_inspect_data();
-    if contains_inspect && let Some(inspect_data) = inspect_data {
-        draw_blocks::inspect::draw(f, colors, inspect_data, gui_state, keymap);
+    if contains_inspect && let Some(inspect_data) = &fd.inspect_data {
+        draw_blocks::inspect::draw(
+            f,
+            &config.app_colors,
+            inspect_data,
+            gui_state,
+            &config.keymap,
+        );
     } else {
         let whole_layout = Layout::default()
             .direction(Direction::Vertical)
@@ -396,13 +402,20 @@ fn draw_frame(
             })
             .split(f.area());
 
-        draw_blocks::headers::draw(whole_layout[0], colors, f, fd, gui_state, keymap);
+        draw_blocks::headers::draw(
+            whole_layout[0],
+            &config.app_colors,
+            f,
+            fd,
+            gui_state,
+            &config.keymap,
+        );
 
         if let Some(rect) = whole_layout.get(2) {
             if contains_filter {
-                draw_blocks::filter::draw(*rect, colors, f, fd);
+                draw_blocks::filter::draw(*rect, &config.app_colors, f, fd);
             } else {
-                draw_blocks::search_logs::draw(*rect, colors, f, fd, keymap);
+                draw_blocks::search_logs::draw(*rect, &config.app_colors, f, fd, &config.keymap);
             }
         }
 
@@ -434,13 +447,20 @@ fn draw_frame(
             })
             .split(containers_logs_section[0]);
 
-        draw_blocks::containers::draw(app_data, containers_commands[0], colors, f, fd, gui_state);
+        draw_blocks::containers::draw(
+            app_data,
+            containers_commands[0],
+            &config.app_colors,
+            f,
+            fd,
+            gui_state,
+        );
 
         if fd.show_logs {
             draw_blocks::logs::draw(
                 app_data,
                 containers_logs_section[1],
-                colors,
+                &config.app_colors,
                 f,
                 fd,
                 gui_state,
@@ -455,14 +475,20 @@ fn draw_frame(
                     gui_state.lock().set_delete_container(None);
                 },
                 |name| {
-                    draw_blocks::delete_confirm::draw(colors, f, gui_state, keymap, name);
+                    draw_blocks::delete_confirm::draw(
+                        &config.app_colors,
+                        f,
+                        gui_state,
+                        &config.keymap,
+                        name,
+                    );
                 },
             );
         }
 
         // only draw the commands panel when it is visible
         if let Some(rect) = containers_commands.get(1) {
-            draw_blocks::commands::draw(app_data, *rect, colors, f, fd, gui_state);
+            draw_blocks::commands::draw(app_data, *rect, &config.app_colors, f, fd, gui_state);
         }
 
         // only draw charts + ports if there are containers
@@ -482,23 +508,23 @@ fn draw_frame(
                 .constraints([Constraint::Percentage(66), Constraint::Percentage(33)])
                 .split(lower[0]);
 
-            draw_blocks::chart_cpu_mem::draw(charts_rect[0], colors, f, fd);
-            draw_blocks::chart_bandwidth::draw(charts_rect[1], colors, f, fd);
+            draw_blocks::chart_cpu_mem::draw(charts_rect[0], &config.app_colors, f, fd);
+            draw_blocks::chart_bandwidth::draw(charts_rect[1], &config.app_colors, f, fd);
 
-            draw_blocks::ports::draw(lower[1], colors, f, fd);
+            draw_blocks::ports::draw(lower[1], &config.app_colors, f, fd);
         }
 
         // Check if error, and show popup if so
         if fd.status.contains(&Status::Help) {
-            draw_blocks::help::draw(&config, f);
+            draw_blocks::help::draw(config, f);
         }
     }
 
     if let Some((text, instant)) = fd.info_text.as_ref() {
-        draw_blocks::info::draw(colors, f, gui_state, instant, text.to_owned());
+        draw_blocks::info::draw(&config.app_colors, f, gui_state, instant, text.to_owned());
     }
 
     if let Some(error) = fd.has_error.as_ref() {
-        draw_blocks::error::draw(colors, error, f, None, keymap, None);
+        draw_blocks::error::draw(&config.app_colors, error, f, None, &config.keymap, None);
     }
 }

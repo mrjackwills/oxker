@@ -21,15 +21,18 @@ use super::generate_block;
 pub fn draw(
     app_data: &Arc<Mutex<AppData>>,
     area: Rect,
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
     fd: &FrameData,
     gui_state: &Arc<Mutex<GuiState>>,
 ) {
     let block = generate_block(area, colors, fd, gui_state, SelectablePanel::Commands)
         .bg(colors.commands.background);
-    let items = app_data.lock().get_control_items().map_or(vec![], |i| {
-        i.iter()
+
+    let mut data = app_data.lock();
+    if let Some((state, items)) = data.get_control_state_item() {
+        let items = items
+            .iter()
             .map(|c| {
                 let lines = Line::from(vec![Span::styled(
                     c.to_string(),
@@ -37,15 +40,12 @@ pub fn draw(
                 )]);
                 ListItem::new(lines)
             })
-            .collect::<Vec<_>>()
-    });
-
-    if let Some(i) = app_data.lock().get_control_state() {
+            .collect::<Vec<_>>();
         let items = List::new(items)
             .block(block)
             .highlight_style(Style::default().add_modifier(Modifier::BOLD))
             .highlight_symbol(SELECT_ARROW);
-        f.render_stateful_widget(items, area, i);
+        f.render_stateful_widget(items, area, state);
     } else {
         let paragraph = Paragraph::new("").block(block).alignment(Alignment::Center);
         f.render_widget(paragraph, area);
@@ -82,7 +82,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -106,7 +106,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -157,7 +157,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -181,7 +181,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -227,7 +227,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -257,7 +257,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
                     &setup.gui_state,
@@ -302,7 +302,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -355,7 +355,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,
@@ -379,7 +379,7 @@ mod tests {
                 super::draw(
                     &setup.app_data,
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
                     &setup.gui_state,

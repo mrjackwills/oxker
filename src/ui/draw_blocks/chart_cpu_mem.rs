@@ -29,7 +29,7 @@ impl ChartVariant {
         }
     }
 
-    const fn get_title_color(self, colors: AppColors, state: State) -> Color {
+    const fn get_title_color(self, colors: &AppColors, state: State) -> Color {
         if state.is_healthy() {
             match self {
                 Self::Cpu => colors.chart_cpu.title,
@@ -40,28 +40,28 @@ impl ChartVariant {
         }
     }
 
-    const fn get_bg_color(self, colors: AppColors) -> Color {
+    const fn get_bg_color(self, colors: &AppColors) -> Color {
         match self {
             Self::Cpu => colors.chart_cpu.background,
             Self::Memory => colors.chart_memory.background,
         }
     }
 
-    const fn get_border_color(self, colors: AppColors) -> Color {
+    const fn get_border_color(self, colors: &AppColors) -> Color {
         match self {
             Self::Cpu => colors.chart_cpu.border,
             Self::Memory => colors.chart_memory.border,
         }
     }
 
-    const fn get_y_axis_color(self, colors: AppColors) -> Color {
+    const fn get_y_axis_color(self, colors: &AppColors) -> Color {
         match self {
             Self::Cpu => colors.chart_cpu.y_axis,
             Self::Memory => colors.chart_memory.y_axis,
         }
     }
 
-    const fn get_max_color(self, colors: AppColors, state: State) -> Color {
+    const fn get_max_color(self, colors: &AppColors, state: State) -> Color {
         if state.is_healthy() {
             match self {
                 Self::Cpu => colors.chart_cpu.max,
@@ -76,7 +76,7 @@ impl ChartVariant {
 /// Create charts
 fn make_chart<'a, T: Stats + Display>(
     chart_variant: ChartVariant,
-    colors: AppColors,
+    colors: &AppColors,
     current: &'a T,
     dataset: Vec<Dataset<'a>>,
     max: &'a T,
@@ -117,7 +117,7 @@ fn make_chart<'a, T: Stats + Display>(
 }
 
 /// Draw the cpu + mem charts
-pub fn draw(area: Rect, colors: AppColors, f: &mut Frame, fd: &FrameData) {
+pub fn draw(area: Rect, colors: &AppColors, f: &mut Frame, fd: &FrameData) {
     if let Some(x) = fd.chart_data.as_ref() {
         let area = Layout::default()
             .direction(Direction::Horizontal)
@@ -240,7 +240,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -280,7 +280,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
 
@@ -330,7 +330,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
 
@@ -376,7 +376,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -435,7 +435,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, colors, f, &fd);
+                super::draw(setup.area, &colors, f, &fd);
             })
             .unwrap();
 

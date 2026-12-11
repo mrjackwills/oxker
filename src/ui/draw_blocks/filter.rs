@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// Create the filter_by by spans, coloured dependant on which one is selected
-fn filter_by_spans(colors: AppColors, fd: &'_ FrameData) -> [Span<'_>; 4] {
+fn filter_by_spans(colors: &AppColors, fd: &FrameData) -> [Span<'static>; 4] {
     let selected = Style::default()
         .bg(colors.filter.selected_filter_background)
         .fg(colors.filter.selected_filter_text);
@@ -42,7 +42,7 @@ fn filter_by_spans(colors: AppColors, fd: &'_ FrameData) -> [Span<'_>; 4] {
 }
 
 /// Draw the filter bar
-pub fn draw(area: Rect, colors: AppColors, frame: &mut Frame, fd: &FrameData) {
+pub fn draw(area: Rect, colors: &AppColors, frame: &mut Frame, fd: &FrameData) {
     let style_but = Style::default()
         .fg(colors.filter.selected_filter_text)
         .bg(colors.filter.highlight);
@@ -102,7 +102,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &setup.fd);
+                super::draw(setup.area, &AppColors::new(), f, &setup.fd);
             })
             .unwrap();
 
@@ -148,7 +148,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &setup.fd);
+                super::draw(setup.area, &AppColors::new(), f, &setup.fd);
             })
             .unwrap();
 
@@ -160,7 +160,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd);
+                super::draw(setup.area, &AppColors::new(), f, &fd);
             })
             .unwrap();
 
@@ -208,7 +208,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &setup.fd);
+                super::draw(setup.area, &AppColors::new(), f, &setup.fd);
             })
             .unwrap();
 
@@ -267,7 +267,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, colors, f, &fd);
+                super::draw(setup.area, &colors, f, &fd);
             })
             .unwrap();
 

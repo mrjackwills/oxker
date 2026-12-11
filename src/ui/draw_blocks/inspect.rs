@@ -104,8 +104,8 @@ fn gen_lines<'a>(data_as_str: &'a str, offset: &ScrollOffset, rect: &Rect) -> Ve
 /// Draw the InspectContainer widget to the entire screen
 pub fn draw(
     f: &mut Frame,
-    colors: AppColors,
-    data: InspectData,
+    colors: &AppColors,
+    data: &InspectData,
     gui_state: &Arc<Mutex<GuiState>>,
     keymap: &Keymap,
 ) {
@@ -120,7 +120,7 @@ pub fn draw(
         .width
         .saturating_sub(usize::from(rect.width))
         .saturating_add(2);
-    let upper_title = generate_upper_title(&data, keymap);
+    let upper_title = generate_upper_title(data, keymap);
     let lower_title = generate_lower_title(height, width, offset);
 
     gui_state.lock().set_inspect_offset_max(ScrollOffset {
@@ -129,7 +129,7 @@ pub fn draw(
     });
 
     let paragraph = Paragraph::new(gen_lines(&data.as_string, &offset, &rect))
-        .block(title_block(&upper_title, &lower_title, &colors))
+        .block(title_block(&upper_title, &lower_title, colors))
         .gray()
         .left_aligned()
         .wrap(Wrap { trim: false });
@@ -176,8 +176,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &Keymap::new(),
                 );
@@ -212,13 +212,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(
-                    f,
-                    colors,
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
-                    &Keymap::new(),
-                );
+                super::draw(f, &colors, &INSPECT_DATA, &setup.gui_state, &Keymap::new());
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -254,8 +248,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &keymap,
                 );
@@ -295,8 +289,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &keymap,
                 );
@@ -335,8 +329,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &keymap,
                 );
@@ -376,8 +370,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &keymap,
                 );
@@ -419,8 +413,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &keymap,
                 );
@@ -456,8 +450,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &Keymap::new(),
                 );
@@ -476,8 +470,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &Keymap::new(),
                 );
@@ -512,8 +506,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &Keymap::new(),
                 );
@@ -533,8 +527,8 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
+                    &AppColors::new(),
+                    &INSPECT_DATA,
                     &setup.gui_state,
                     &Keymap::new(),
                 );

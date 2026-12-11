@@ -17,7 +17,7 @@ use crate::{
 
 /// Generate a header paragraph with it's width
 fn gen_header<'a>(
-    colors: AppColors,
+    colors: &AppColors,
     fd: &FrameData,
     header: Header,
     width: usize,
@@ -36,7 +36,7 @@ fn gen_header<'a>(
 }
 
 // Generate a block for the header, if the header is currently being used to sort a column, then highlight it white
-fn gen_header_block<'a>(colors: AppColors, fd: &FrameData, header: Header) -> (Color, &'a str) {
+fn gen_header_block<'a>(colors: &AppColors, fd: &FrameData, header: Header) -> (Color, &'a str) {
     let mut color = colors.headers_bar.text;
     let mut suffix = "";
     if let Some((a, b)) = &fd.sorted_by
@@ -81,7 +81,7 @@ fn gen_help_text(fd: &FrameData, keymap: &Keymap) -> String {
 
 /// Draw the show/hide help section
 fn draw_help(
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
     fd: &FrameData,
     help_text: String,
@@ -107,7 +107,7 @@ fn draw_help(
 }
 
 // Draw loading icon, or not, and a prefix with a single space
-fn draw_loading_spinner(colors: AppColors, f: &mut Frame, fd: &FrameData, rect: Rect) {
+fn draw_loading_spinner(colors: &AppColors, f: &mut Frame, fd: &FrameData, rect: Rect) {
     let loading_paragraph = Paragraph::new(format!("{:>2}", fd.loading_icon))
         .style(gen_style(None, colors.headers_bar.loading_spinner))
         .alignment(Alignment::Left);
@@ -116,7 +116,7 @@ fn draw_loading_spinner(colors: AppColors, f: &mut Frame, fd: &FrameData, rect: 
 
 /// Draw the sortable column headers (name/state/status etc)
 fn draw_columns(
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
     fd: &FrameData,
     gui_state: &Arc<Mutex<GuiState>>,
@@ -172,7 +172,7 @@ fn draw_columns(
 // Draw heading bar at top of program, always visible
 pub fn draw(
     area: Rect,
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
     fd: &FrameData,
     gui_state: &Arc<Mutex<GuiState>>,
@@ -246,7 +246,7 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -278,7 +278,7 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -306,7 +306,7 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -343,7 +343,7 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -382,7 +382,7 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -426,7 +426,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, colors, f, &fd, &setup.gui_state, keymap);
+                super::draw(setup.area, &colors, f, &fd, &setup.gui_state, keymap);
             })
             .unwrap();
 
@@ -462,7 +462,7 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -487,7 +487,7 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     setup.area,
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &fd,
                     &setup.gui_state,
@@ -531,7 +531,7 @@ mod tests {
                     .draw(|f| {
                         super::draw(
                             setup.area,
-                            AppColors::new(),
+                            &AppColors::new(),
                             f,
                             &fd,
                             &setup.gui_state,

@@ -151,7 +151,7 @@ impl From<ContainerInspectResponse> for InspectData {
 }
 
 /// Global app_state, stored in an Arc<Mutex>
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 #[cfg(not(test))]
 pub struct AppData {
     containers: StatefulList<ContainerItem>,
@@ -168,7 +168,7 @@ pub struct AppData {
     pub docker_cli_host: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 #[cfg(test)]
 pub struct AppData {
     pub config: Config,
@@ -753,16 +753,10 @@ impl AppData {
         }
     }
 
-    /// Get mutable Option of the currently selected container DockerCommand state
-    pub fn get_control_state(&mut self) -> Option<&mut ListState> {
+    /// Get mutable Option of the currently selected container DockerCommand state & items
+    pub fn get_control_state_item(&mut self) -> Option<(&mut ListState, &mut Vec<DockerCommand>)> {
         self.get_mut_selected_container()
-            .map(|i| &mut i.docker_controls.state)
-    }
-
-    /// Get mutable Option of the currently selected container DockerCommand items
-    pub fn get_control_items(&mut self) -> Option<&mut Vec<DockerCommand>> {
-        self.get_mut_selected_container()
-            .map(|i| &mut i.docker_controls.items)
+            .map(|i| (&mut i.docker_controls.state, &mut i.docker_controls.items))
     }
 
     /// Logs related methods
@@ -2007,7 +2001,7 @@ mod tests {
 
     #[test]
     /// DockerCommands get correct controls dependant on container state
-    fn test_app_data_get_control_items() {
+    fn test_app_data_get_control_state_item() {
         let test_state = |state: State, expected: &mut Vec<DockerCommand>| {
             let gen_item_state = |state: State| {
                 ContainerItem::new(
@@ -2025,8 +2019,8 @@ mod tests {
             app_data.containers_start();
             app_data.docker_controls_start();
 
-            let result = app_data.get_control_items();
-            assert_eq!(result, Some(expected));
+            let (_, items) = app_data.get_control_state_item().unwrap();
+            assert_eq!(items, expected);
         };
 
         test_state(

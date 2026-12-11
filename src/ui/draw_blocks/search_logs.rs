@@ -15,7 +15,7 @@ use crate::{
 
 // background, text, selected_text, highlight;
 /// Draw the filter bar
-pub fn draw(area: Rect, colors: AppColors, frame: &mut Frame, fd: &FrameData, keymap: &Keymap) {
+pub fn draw(area: Rect, colors: &AppColors, frame: &mut Frame, fd: &FrameData, keymap: &Keymap) {
     let style_but = Style::default()
         .fg(colors.log_search.button_text)
         .bg(colors.log_search.highlight);
@@ -145,7 +145,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &setup.fd, &Keymap::new());
+                super::draw(setup.area, &AppColors::new(), f, &setup.fd, &Keymap::new());
             })
             .unwrap();
 
@@ -194,7 +194,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &Keymap::new());
+                super::draw(setup.area, &AppColors::new(), f, &fd, &Keymap::new());
             })
             .unwrap();
 
@@ -251,7 +251,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &Keymap::new());
+                super::draw(setup.area, &AppColors::new(), f, &fd, &Keymap::new());
             })
             .unwrap();
 
@@ -304,7 +304,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &Keymap::new());
+                super::draw(setup.area, &AppColors::new(), f, &fd, &Keymap::new());
             })
             .unwrap();
 
@@ -353,7 +353,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &Keymap::new());
+                super::draw(setup.area, &AppColors::new(), f, &fd, &Keymap::new());
             })
             .unwrap();
 
@@ -410,7 +410,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &keymap);
+                super::draw(setup.area, &AppColors::new(), f, &fd, &keymap);
             })
             .unwrap();
 
@@ -446,7 +446,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, colors, f, &fd, &Keymap::new());
+                super::draw(setup.area, &colors, f, &fd, &Keymap::new());
             })
             .unwrap();
 

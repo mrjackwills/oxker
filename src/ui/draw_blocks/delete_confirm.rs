@@ -24,7 +24,7 @@ use super::popup;
 /// Draw the delete confirm box in the centre of the screen
 /// take in container id and container name here?
 pub fn draw(
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
     gui_state: &Arc<Mutex<GuiState>>,
     keymap: &Keymap,
@@ -114,14 +114,12 @@ pub fn draw(
     f.render_widget(confirm_para, split_popup[1]);
     f.render_widget(no_para, no_area);
     f.render_widget(yes_para, yes_area);
-    // Insert button areas into region map, so can interact with them on click
-    gui_state
-        .lock()
-        .update_region_map(Region::Delete(DeleteButton::Cancel), no_area);
 
-    gui_state
-        .lock()
-        .update_region_map(Region::Delete(DeleteButton::Confirm), yes_area);
+    let mut gui_state = gui_state.lock();
+    // Insert button areas into region map, so can interact with them on click
+    gui_state.update_region_map(Region::Delete(DeleteButton::Cancel), no_area);
+
+    gui_state.update_region_map(Region::Delete(DeleteButton::Confirm), yes_area);
 }
 
 #[cfg(test)]
@@ -149,7 +147,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    colors,
+                    &colors,
                     f,
                     &setup.gui_state,
                     keymap,
@@ -193,7 +191,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(colors, f, &setup.gui_state, keymap, &name);
+                super::draw(&colors, f, &setup.gui_state, keymap, &name);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -231,7 +229,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    colors,
+                    &colors,
                     f,
                     &setup.gui_state,
                     &Keymap::new(),
@@ -274,7 +272,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &setup.gui_state,
                     &keymap,
@@ -295,7 +293,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &setup.gui_state,
                     &keymap,
@@ -316,7 +314,7 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
                     &setup.gui_state,
                     &keymap,
