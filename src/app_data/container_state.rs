@@ -634,12 +634,14 @@ impl NetworkBandwidth {
 
     /// Find the highest speed recorded in the vecque
     pub fn max(&self) -> BandwidthStat {
-        self.to_vec_f64()
-            .iter()
-            .map(|(_, speed)| *speed)
-            .max_by(|a, b| a.total_cmp(b))
-            .map(|m| BandwidthStat(m as u64))
-            .unwrap_or(BandwidthStat(0))
+        BandwidthStat(
+            self.0
+                .iter()
+                .zip(self.0.iter().skip(1))
+                .map(|(prev, current)| current.0.saturating_sub(prev.0))
+                .max()
+                .unwrap_or_default(),
+        )
     }
 
     pub fn push(&mut self, x: u64) {
