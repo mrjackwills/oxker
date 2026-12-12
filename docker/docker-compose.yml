@@ -1,7 +1,7 @@
 
 networks:
   oxker-example-net:
-    name: oxker-examaple-net
+    name: oxker-example-net
 services:
   postgres:
     image: postgres:19-alpine

@@ -48,7 +48,7 @@ expression: setup.terminal.backend()
 "│e": "json-file",                                                                                  │"
 "│fig": {}                                                                                          │"
 "│                                                                                                  │"
-"│rkMode": "oxker-examaple-net",                                                                    │"
+"│rkMode": "oxker-example-net",                                                                     │"
 "│indings": {},                                                                                     │"
 "│rtPolicy": {                                                                                      │"
 "╰──────────────────────────────────── ↑  10/145 ↓  ←  10/971 → ────────────────────────────────────╯"

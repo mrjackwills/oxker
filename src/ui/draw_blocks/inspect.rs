@@ -627,7 +627,7 @@ mod tests {
             typ: Some("json-file".to_owned()),
             config: Some(HashMap::new()),
         }),
-        network_mode: Some("oxker-examaple-net".to_owned()),
+        network_mode: Some("oxker-example-net".to_owned()),
         port_bindings: Some(HashMap::new()),
         restart_policy: Some(RestartPolicy {
             name: Some(RestartPolicyNameEnum::ALWAYS),
@@ -750,7 +750,7 @@ mod tests {
         sandbox_key: Some("/var/run/docker/netns/dab64a66594d".to_owned()),
         ports: Some(HashMap::from([("5432/tcp".to_owned(), None)])),
         networks: Some(HashMap::from([(
-            "oxker-examaple-net".to_owned(),
+            "oxker-example-net".to_owned(),
             EndpointSettings {
                 ipam_config: None,
                 links: None,
