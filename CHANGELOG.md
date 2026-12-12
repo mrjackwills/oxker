@@ -1,4 +1,3 @@
-
 ### Chores
 + .devcontainer updated, [026a79803b36c1e33f71b90d70b82586a70f7546]
 + dependencies updated, [b968209ecb727700f3e38a8ec64d494a4545ac1b], [89204637e9ad20d593ce3012eff93f6272f781f9]
@@ -6,6 +5,7 @@
 + Rust version bump to 1.97.0, [06862027e208611edcbcd1d143c5d05348ee20c6]
 
 ### Features
++ Abrdiged logs. Defaults to 25000 lines, changeable via `-l` CLI argument, or `log_length` in config file, 0 for unlimited,[b1b0b9587bbb65804864565a64bca0383cf32f88], [4a88e2cf5dce9a16bbf4d7804bb313443c994a8c]
 + SSH Docker host tunneling, `--host ssh://[user@]host[:port][/remote/socket]`, merges #91, thanks [paolo-moldovan](https://github.com/paolo-moldovan), [f82527f1a7643fa6066776775028b21aab709e70]
 + toggle visibility of stopped containers, `show_stopped` config value & `toggle_show_stopped` keymap entry, merges #99, thanks [jonas-grgt](https://github.com/jonas-grgt), [653c13f983ac150909ed6aee45865fac73ff42bb]
 + read only mode, `--read-only` / `--ro` cli arguments, or `read_only` config setting, closes #88, [602bafa3543e24e7f5b7f2e33d3720aadfa7551c]
@@ -23,6 +23,11 @@
 + update_keymap inspect key, [930dd6ca0ab44129df967a05809f839b6d9ee688]
 + update_summaries early return, [b950dbbbe5ee7bd6d5aace25b9cfea6e8104a5cd]
 + use hashmap of size 1 for inspect tests, [0111de84a55ace8e998bb1f0ab8386a4ae0c23b4]
++ Combine all interfaces for rx/tx, [a22bb8498480b047ca3463af9c19870cd0088b76]
++ `-c` remove auto bg colourise, [c0ff2899196d47429341efd4585fad766792ae3c]
++ Don't clear terminal when using exec mode, [074639d7af28c084b02ad4e1a51c6a693e6dad53]
++ Saturating to stop overflow errors (pointless?), [4030107fd1461ce62755da5d504f9ec172574409]
++ Docker network typo, [a37a9ef35f0dd3227e791f4f411ae14177aa72e4]
 
 ### Refactors
 + empty line removed, [8b4ffe2adad37d07cb36cc25fed56abf3f95c544]
@@ -32,6 +37,12 @@
 + reduce logs state size using ListState offsets, [1669e0fd0b0379224c3c56e6c06794f695d7aada]
 + should_run single lock, [9b6dcc676ed28c3398c3e99a69c769c0c8fba5d1]
 + space removed, [e473a063e40704f5ad315336a1e12141ad363fdf]
++ duplicate merge_args code removed, [508f05ff64244e2d2ed9440c6f5e0551757eeb0b]
++ text search on update, [f15b791c91d9cd8ba6c0a78950740eef1fda67c6]
++ DrawFrame and FrameData, [541862a143e4d9f9f471982d2c3a5a4a58c283e5], [4fc02f0e7342261911fe1d91230f5b79c1f8b444]
++ InputHandler docker update on container scroll only, [45b74049717e9f26e65b11b5e44b386e54b1caef]
++ bandwidthstat max, [f0eb4f378dd8f16e08614e30460dd98c23949b05]
+
 
 # <a href='https://github.com/mrjackwills/oxker/releases/tag/v0.13.4'>v0.13.4</a>
 ### 2026-08-22
