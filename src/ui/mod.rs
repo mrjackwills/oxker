@@ -260,7 +260,8 @@ impl Ui {
 
         while self.is_running.load(Ordering::SeqCst) {
             if self.should_redraw(&mut drawn_at, docker_interval_ms) {
-                // TODO this can be a tx/rx - with a single try attempt or a timeout?
+                // TODO this can be a tx/rx - with a single try attempt or a timeout? - ideally use crossfire
+                // Or a tokio notify
                 if self.gui_state.lock().get_exec_mode().is_some() {
                     self.exec().await;
                 }
