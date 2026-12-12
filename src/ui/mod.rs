@@ -313,8 +313,6 @@ pub struct FrameData {
 }
 
 impl FrameData {
-    /// Snapshot of the data that one frame needs
-    /// Call it whilst both guards are held, then give those guards to `draw_frame`
     pub fn new(app_data: &AppData, gui_state: &GuiState) -> Self {
         let (filter_by, filter_term) = app_data.get_filter();
         Self {
