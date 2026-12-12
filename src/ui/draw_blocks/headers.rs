@@ -135,7 +135,14 @@ fn draw_columns(
             (Header::State, fd.columns.state.1),
             (Header::Status, fd.columns.status.1),
             (Header::Cpu, fd.columns.cpu.1),
-            (Header::Memory, fd.columns.mem.1 + fd.columns.mem.2 + 3),
+            (
+                Header::Memory,
+                fd.columns
+                    .mem
+                    .1
+                    .saturating_add(fd.columns.mem.2)
+                    .saturating_add(3),
+            ),
             (Header::Id, fd.columns.id.1),
             (Header::Image, fd.columns.image.1),
             (Header::Rx, fd.columns.net_rx.1),

@@ -1186,7 +1186,12 @@ impl AppData {
             // Set the logs selected row for each container
             // Either when no long currently selected, or currently selected (before updated) is already at end
             if container.logs.state().selected().is_none()
-                || container.logs.state().selected().map_or(1, |f| f + 1) == current_len
+                || container
+                    .logs
+                    .state()
+                    .selected()
+                    .map_or(1, |f| f.saturating_add(1))
+                    == current_len
             {
                 container.logs.end();
             }

@@ -77,7 +77,7 @@ pub fn draw(
                 .with_selected(stored_state.selected().map(|i| i.saturating_sub(start)));
             f.render_stateful_widget(items, area, &mut log_state);
             if let Some(state) = app_data.get_log_state() {
-                *state.offset_mut() = start + log_state.offset();
+                *state.offset_mut() = start.saturating_add(log_state.offset());
             }
         }
     }

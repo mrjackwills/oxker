@@ -33,8 +33,8 @@ pub fn draw(
         )
         .borders(Borders::NONE);
 
-    let max_line_width = max_line_width(&msg) + 8;
-    let lines = msg.lines().count() + 2;
+    let max_line_width = max_line_width(&msg).saturating_add(8);
+    let lines = msg.lines().count().saturating_add(2);
 
     let paragraph = Paragraph::new(msg)
         .block(block)

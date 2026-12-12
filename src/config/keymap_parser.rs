@@ -158,7 +158,7 @@ impl From<Option<ConfigKeymap>> for Keymap {
         let mut keymap = Self::new();
 
         let mut clash = HashSet::new();
-        let mut counter = 0;
+        let mut counter: usize = 0;
 
         let mut update_keymap =
             |vec_str: Option<Vec<String>>,
@@ -169,12 +169,12 @@ impl From<Option<ConfigKeymap>> for Keymap {
                 {
                     if let Some(first) = vec_keycode.first() {
                         keymap_clash.insert(*first);
-                        counter += 1;
+                        counter = counter.saturating_add(1);
                         keymap_field.0 = *first;
                     }
                     if let Some(second) = vec_keycode.get(1) {
                         keymap_clash.insert(*second);
-                        counter += 1;
+                        counter = counter.saturating_add(1);
                         keymap_field.1 = Some(*second);
                     } else {
                         keymap_field.1 = None;

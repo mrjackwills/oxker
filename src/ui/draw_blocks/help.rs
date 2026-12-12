@@ -870,8 +870,8 @@ pub fn draw(config: &Config, f: &mut Frame) {
         .padding(Padding::horizontal(1));
 
     let area = popup::draw(
-        (total_height + 2).into(),
-        (total_width + 4).into(),
+        (total_height.saturating_add(2)).into(),
+        (total_width.strict_add(4)).into(),
         f.area(),
         BoxLocation::MiddleCentre,
     );

@@ -66,7 +66,9 @@ pub fn draw(
     };
 
     // Find the maximum line width & height, and add some padding
-    let max_line_width = u16::try_from(confirm.width()).unwrap_or(64) + 12;
+    let max_line_width = u16::try_from(confirm.width())
+        .unwrap_or(64)
+        .saturating_add(12);
     let lines = 8;
 
     let confirm_para = Paragraph::new(confirm).alignment(Alignment::Center);

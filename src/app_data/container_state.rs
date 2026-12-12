@@ -178,7 +178,7 @@ impl<T> StatefulList<T> {
     pub fn end(&mut self) {
         let len = self.items.len();
         if len > 0 {
-            self.state.select(Some(self.items.len() - 1));
+            self.state.select(Some(self.items.len().saturating_sub(1)));
         }
     }
 
@@ -197,23 +197,20 @@ impl<T> StatefulList<T> {
 
     fn next(&mut self) {
         if !self.items.is_empty() {
-            self.state.select(Some(
-                self.state.selected().map_or(
-                    0,
-                    |i| {
-                        if i < self.items.len() - 1 { i + 1 } else { i }
-                    },
-                ),
-            ));
+            self.state.select(Some(self.state.selected().map_or(0, |i| {
+                if i < self.items.len().saturating_sub(1) {
+                    i.saturating_add(1)
+                } else {
+                    i
+                }
+            })));
         }
     }
 
     fn previous(&mut self) {
         if !self.items.is_empty() {
             self.state.select(Some(
-                self.state
-                    .selected()
-                    .map_or(0, |i| if i == 0 { 0 } else { i - 1 }),
+                self.state.selected().map_or(0, |i| i.saturating_sub(1)),
             ));
         }
     }
@@ -228,7 +225,7 @@ impl<T> StatefulList<T> {
             let count = self
                 .state
                 .selected()
-                .map_or(0, |value| if len > 0 { value + 1 } else { value });
+                .map_or(0, |value| value.saturating_add(1));
             format!(" {count}/{len}")
         }
     }
@@ -853,7 +850,7 @@ impl Logs {
                         |index| {
                             let len = format!("{}", self.search_results.len());
                             let len_width = len.chars().count();
-                            format!("{:>len_width$}/{len:>len_width$}", index + 1)
+                            format!("{:>len_width$}/{len:>len_width$}", index.saturating_add(1))
                         },
                     )
             },
@@ -978,11 +975,11 @@ impl Logs {
                 }
                 let span_chars = span.content.chars().collect::<Vec<_>>();
                 let start_index = if skipped < char_offset {
-                    if skipped + span_chars.len() <= char_offset {
+                    if span_chars.len() <= char_offset.saturating_sub(skipped) {
                         skipped += span_chars.len();
                         continue;
                     }
-                    let start = char_offset - skipped;
+                    let start = char_offset.saturating_sub(skipped);
                     skipped = char_offset;
                     start
                 } else {
@@ -991,12 +988,12 @@ impl Logs {
                 let take = remaining.min(span_chars.len().saturating_sub(start_index));
                 if take > 0 {
                     out.push(ratatui::text::Span::styled(
-                        span_chars[start_index..start_index + take]
+                        span_chars[start_index..start_index.saturating_add(take)]
                             .iter()
                             .collect::<String>(),
                         span.style,
                     ));
-                    remaining -= take;
+                    remaining = remaining.saturating_sub(take);
                     if remaining == 0 {
                         break;
                     }
@@ -1012,7 +1009,7 @@ impl Logs {
     /// Return a range, so that large logs do not cost memory and time for every frame
     pub fn get_visible_logs(&self, size: Size, padding: usize) -> (usize, Vec<Text<'static>>) {
         let current_index = self.lines.state.selected().unwrap_or_default();
-        let height_padding = usize::from(size.height) + padding;
+        let height_padding = usize::from(size.height).saturating_add(padding);
         let char_offset = if self.offset > self.max_log_len {
             self.max_log_len
         } else {
@@ -1042,9 +1039,12 @@ impl Logs {
         if self.lines.items.is_empty() {
             return false;
         }
-        self.adjusted_max_width = self.max_log_len.saturating_sub(width.into()) + 4;
+        self.adjusted_max_width = self
+            .max_log_len
+            .saturating_sub(width.into())
+            .saturating_add(4);
         self.adjust_max_width_text_len = self.adjusted_max_width.to_string().chars().count();
-        self.max_log_len + 4 > usize::from(width)
+        self.max_log_len.saturating_add(4) > usize::from(width)
     }
 
     /// Add a padding so one char will always be visilbe?

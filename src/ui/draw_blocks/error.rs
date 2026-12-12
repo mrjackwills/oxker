@@ -68,13 +68,13 @@ pub fn draw(
     text.push_str(&format!("\n\n{quit_text}"));
 
     // Find the maximum line width & height
-    let padded_width = max_line_width(&text) + 8;
+    let padded_width = max_line_width(&text).saturating_add(8);
 
     let line_count = text.lines().count();
     let padded_height = if line_count % 2 == 0 {
-        line_count + 3
+        line_count.saturating_add(3)
     } else {
-        line_count + 2
+        line_count.saturating_add(2)
     };
 
     let paragraph = Paragraph::new(text)
