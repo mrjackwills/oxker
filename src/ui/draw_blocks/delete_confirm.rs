@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::{Alignment, Direction, Layout},
@@ -26,7 +23,7 @@ use super::popup;
 pub fn draw(
     colors: &AppColors,
     f: &mut Frame,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
     keymap: &Keymap,
     name: &ContainerName,
 ) {
@@ -115,7 +112,6 @@ pub fn draw(
     f.render_widget(no_para, no_area);
     f.render_widget(yes_para, yes_area);
 
-    let mut gui_state = gui_state.lock();
     // Insert button areas into region map, so can interact with them on click
     gui_state.update_region_map(Region::Delete(DeleteButton::Cancel), no_area);
 
@@ -149,7 +145,7 @@ mod tests {
                 super::draw(
                     &colors,
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     keymap,
                     &ContainerName::from("container_1"),
                 );
@@ -191,7 +187,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(&colors, f, &setup.gui_state, keymap, &name);
+                super::draw(&colors, f, &mut setup.gui_state.lock(), keymap, &name);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -231,7 +227,7 @@ mod tests {
                 super::draw(
                     &colors,
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                     &ContainerName::from("container_1"),
                 );
@@ -274,7 +270,7 @@ mod tests {
                 super::draw(
                     &AppColors::new(),
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                     &ContainerName::from("container_1"),
                 );
@@ -295,7 +291,7 @@ mod tests {
                 super::draw(
                     &AppColors::new(),
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                     &ContainerName::from("container_1"),
                 );
@@ -316,7 +312,7 @@ mod tests {
                 super::draw(
                     &AppColors::new(),
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                     &ContainerName::from("container_1"),
                 );

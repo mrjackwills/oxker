@@ -1,6 +1,5 @@
-use std::{sync::Arc, time::Instant};
+use std::time::Instant;
 
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::Alignment,
@@ -20,7 +19,7 @@ use super::{max_line_width, popup};
 pub fn draw(
     colors: &AppColors,
     f: &mut Frame,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
     instant: &Instant,
     msg: String,
 ) {
@@ -50,7 +49,7 @@ pub fn draw(
     f.render_widget(Clear, area);
     f.render_widget(paragraph, area);
     if instant.elapsed().as_millis() > 4000 {
-        gui_state.lock().reset_info_box();
+        gui_state.reset_info_box();
     }
 }
 
@@ -78,7 +77,7 @@ mod tests {
                 super::draw(
                     &colors,
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &std::time::Instant::now(),
                     "test".to_owned(),
                 );
@@ -114,7 +113,7 @@ mod tests {
                 super::draw(
                     &colors,
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &std::time::Instant::now(),
                     "test".to_owned(),
                 );

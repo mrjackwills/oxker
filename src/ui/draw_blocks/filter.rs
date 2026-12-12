@@ -8,14 +8,11 @@ use ratatui::{
 use crate::{
     app_data::FilterBy,
     config::AppColors,
-    ui::{
-        FrameData,
-        draw_blocks::{LEFT_ARROW, RIGHT_ARROW},
-    },
+    ui::draw_blocks::{LEFT_ARROW, RIGHT_ARROW},
 };
 
 /// Create the filter_by by spans, coloured dependant on which one is selected
-fn filter_by_spans(colors: &AppColors, fd: &FrameData) -> [Span<'static>; 4] {
+fn filter_by_spans(colors: &AppColors, by: FilterBy) -> [Span<'static>; 4] {
     let selected = Style::default()
         .bg(colors.filter.selected_filter_background)
         .fg(colors.filter.selected_filter_text);
@@ -32,7 +29,7 @@ fn filter_by_spans(colors: &AppColors, fd: &FrameData) -> [Span<'static>; 4] {
         Span::styled(name[3], not_selected),
     ];
 
-    match fd.filter_by {
+    match by {
         FilterBy::Name => filter_spans[0] = Span::styled(name[0], selected),
         FilterBy::Image => filter_spans[1] = Span::styled(name[1], selected),
         FilterBy::Status => filter_spans[2] = Span::styled(name[2], selected),
@@ -42,7 +39,13 @@ fn filter_by_spans(colors: &AppColors, fd: &FrameData) -> [Span<'static>; 4] {
 }
 
 /// Draw the filter bar
-pub fn draw(area: Rect, colors: &AppColors, frame: &mut Frame, fd: &FrameData) {
+pub fn draw(
+    area: Rect,
+    colors: &AppColors,
+    frame: &mut Frame,
+    filter_by: FilterBy,
+    term: Option<&str>,
+) {
     let style_but = Style::default()
         .fg(colors.filter.selected_filter_text)
         .bg(colors.filter.highlight);
@@ -56,7 +59,7 @@ pub fn draw(area: Rect, colors: &AppColors, frame: &mut Frame, fd: &FrameData) {
         Span::styled(format!(" {LEFT_ARROW} by {RIGHT_ARROW} "), style_but),
         Span::from(" "),
     ];
-    line.extend_from_slice(&filter_by_spans(colors, fd));
+    line.extend_from_slice(&filter_by_spans(colors, filter_by));
     line.extend_from_slice(&[
         Span::styled(
             " filter term: ",
@@ -65,9 +68,7 @@ pub fn draw(area: Rect, colors: &AppColors, frame: &mut Frame, fd: &FrameData) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            fd.filter_term
-                .as_ref()
-                .map_or(String::new(), std::clone::Clone::clone),
+            term.map_or(String::new(), std::string::ToString::to_string),
             Style::default().fg(colors.filter.text),
         ),
     ]);
@@ -99,10 +100,12 @@ mod tests {
             .gui_state
             .lock()
             .status_push(crate::ui::Status::Filter);
+        let by = setup.app_data.lock().get_filter().0;
+        let term = setup.fd.filter_term.clone();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &AppColors::new(), f, &setup.fd);
+                super::draw(setup.area, &AppColors::new(), f, by, term.as_deref());
             })
             .unwrap();
 
@@ -145,10 +148,12 @@ mod tests {
             .gui_state
             .lock()
             .status_push(crate::ui::Status::Filter);
+        let by = setup.app_data.lock().get_filter().0;
+        let term = setup.fd.filter_term.clone();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &AppColors::new(), f, &setup.fd);
+                super::draw(setup.area, &AppColors::new(), f, by, term.as_deref());
             })
             .unwrap();
 
@@ -157,10 +162,12 @@ mod tests {
         setup.app_data.lock().filter_term_push('d');
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
 
+        let by = setup.app_data.lock().get_filter().0;
+        let term = fd.filter_term.clone();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &AppColors::new(), f, &fd);
+                super::draw(setup.area, &AppColors::new(), f, by, term.as_deref());
             })
             .unwrap();
 
@@ -205,10 +212,12 @@ mod tests {
             .lock()
             .status_push(crate::ui::Status::Filter);
         setup.app_data.lock().filter_by_next();
+        let by = setup.app_data.lock().get_filter().0;
+        let term = setup.fd.filter_term.clone();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &AppColors::new(), f, &setup.fd);
+                super::draw(setup.area, &AppColors::new(), f, by, term.as_deref());
             })
             .unwrap();
 
@@ -221,11 +230,11 @@ mod tests {
                         assert_eq!(result_cell.bg, Color::Magenta);
                         assert_eq!(result_cell.fg, Color::Black);
                     }
-                    5..=11 | 27..=46 => {
+                    5..=11 | 21..=26 | 34..=46 => {
                         assert_eq!(result_cell.bg, Color::Reset);
                         assert_eq!(result_cell.fg, Color::Gray);
                     }
-                    21..=26 => {
+                    27..=33 => {
                         assert_eq!(result_cell.bg, Color::Gray);
                         assert_eq!(result_cell.fg, Color::Black);
                     }
@@ -264,10 +273,12 @@ mod tests {
         colors.filter.selected_filter_text = Color::Yellow;
         colors.filter.text = Color::Magenta;
 
+        let by = setup.app_data.lock().get_filter().0;
+        let term = fd.filter_term.clone();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &colors, f, &fd);
+                super::draw(setup.area, &colors, f, by, term.as_deref());
             })
             .unwrap();
 

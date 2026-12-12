@@ -6,7 +6,10 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Paragraph},
 };
 
-use crate::{app_data::State, config::AppColors, ui::FrameData};
+use crate::{
+    app_data::{ContainerPorts, State},
+    config::AppColors,
+};
 
 /// Get the port title color, at the moment the color is only customizable if the container is alive
 const fn get_port_title_color(colors: &AppColors, state: State) -> Color {
@@ -18,8 +21,14 @@ const fn get_port_title_color(colors: &AppColors, state: State) -> Color {
 }
 
 /// Display the ports in a formatted list
-pub fn draw(area: Rect, colors: &AppColors, f: &mut Frame, fd: &FrameData) {
-    if let Some(ports) = fd.ports.as_ref() {
+pub fn draw(
+    area: Rect,
+    colors: &AppColors,
+    f: &mut Frame,
+    port_max_lens: (usize, usize, usize),
+    ports: Option<(&[ContainerPorts], State)>,
+) {
+    if let Some((ports, state)) = ports {
         let block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
@@ -28,15 +37,15 @@ pub fn draw(area: Rect, colors: &AppColors, f: &mut Frame, fd: &FrameData) {
             .title(Span::styled(
                 " ports ",
                 Style::default()
-                    .fg(get_port_title_color(colors, ports.1))
+                    .fg(get_port_title_color(colors, state))
                     .bg(colors.chart_ports.background)
                     .add_modifier(Modifier::BOLD),
             ));
 
-        let (ip, private, public) = fd.port_max_lens;
+        let (ip, private, public) = port_max_lens;
 
-        if ports.0.is_empty() {
-            let text = match ports.1 {
+        if ports.is_empty() {
+            let text = match state {
                 State::Running(_) | State::Paused | State::Restarting => "no ports",
                 _ => "",
             };
@@ -53,7 +62,7 @@ pub fn draw(area: Rect, colors: &AppColors, f: &mut Frame, fd: &FrameData) {
                 ))
                 .fg(colors.chart_ports.headings),
             )];
-            for item in &ports.0 {
+            for item in ports {
                 let strings = item.get_all();
 
                 let line = vec![
@@ -82,10 +91,7 @@ mod tests {
     use crate::{
         app_data::{ContainerPorts, RunningState, State},
         config::AppColors,
-        ui::{
-            FrameData,
-            draw_blocks::tests::{COLOR_ORANGE, COLOR_RX, COLOR_TX, get_result, test_setup},
-        },
+        ui::draw_blocks::tests::{COLOR_ORANGE, COLOR_RX, COLOR_TX, get_result, test_setup},
     };
 
     #[test]
@@ -94,11 +100,20 @@ mod tests {
         let mut setup = test_setup(30, 8, true, true);
         setup.app_data.lock().containers.items[0].ports = vec![];
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let port_max_lens = setup.app_data.lock().get_longest_port();
+        let ports = setup.app_data.lock().get_selected_ports();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(
+                    setup.area,
+                    &setup.app_data.lock().config.app_colors,
+                    f,
+                    port_max_lens,
+                    ports
+                        .as_ref()
+                        .map(|(ports, state)| (ports.as_slice(), *state)),
+                );
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -133,22 +148,40 @@ mod tests {
         let mut setup = test_setup(30, 8, true, true);
         setup.app_data.lock().containers.items[0].ports = vec![];
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let port_max_lens = setup.app_data.lock().get_longest_port();
+        let ports = setup.app_data.lock().get_selected_ports();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(
+                    setup.area,
+                    &setup.app_data.lock().config.app_colors,
+                    f,
+                    port_max_lens,
+                    ports
+                        .as_ref()
+                        .map(|(ports, state)| (ports.as_slice(), *state)),
+                );
             })
             .unwrap();
         // split
 
         setup.app_data.lock().containers.items[0].state = State::Dead;
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let port_max_lens = setup.app_data.lock().get_longest_port();
+        let ports = setup.app_data.lock().get_selected_ports();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(
+                    setup.area,
+                    &setup.app_data.lock().config.app_colors,
+                    f,
+                    port_max_lens,
+                    ports
+                        .as_ref()
+                        .map(|(ports, state)| (ports.as_slice(), *state)),
+                );
             })
             .unwrap();
 
@@ -187,11 +220,20 @@ mod tests {
                 public: Some(8003),
             });
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let port_max_lens = setup.app_data.lock().get_longest_port();
+        let ports = setup.app_data.lock().get_selected_ports();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(
+                    setup.area,
+                    &setup.app_data.lock().config.app_colors,
+                    f,
+                    port_max_lens,
+                    ports
+                        .as_ref()
+                        .map(|(ports, state)| (ports.as_slice(), *state)),
+                );
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -227,11 +269,20 @@ mod tests {
     fn test_draw_blocks_ports_container_state() {
         let mut setup = test_setup(32, 8, true, true);
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let port_max_lens = setup.app_data.lock().get_longest_port();
+        let ports = setup.app_data.lock().get_selected_ports();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(
+                    setup.area,
+                    &setup.app_data.lock().config.app_colors,
+                    f,
+                    port_max_lens,
+                    ports
+                        .as_ref()
+                        .map(|(ports, state)| (ports.as_slice(), *state)),
+                );
             })
             .unwrap();
 
@@ -248,11 +299,20 @@ mod tests {
         }
 
         setup.app_data.lock().containers.items[0].state = State::Paused;
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let port_max_lens = setup.app_data.lock().get_longest_port();
+        let ports = setup.app_data.lock().get_selected_ports();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(
+                    setup.area,
+                    &setup.app_data.lock().config.app_colors,
+                    f,
+                    port_max_lens,
+                    ports
+                        .as_ref()
+                        .map(|(ports, state)| (ports.as_slice(), *state)),
+                );
             })
             .unwrap();
 
@@ -267,11 +327,20 @@ mod tests {
         }
 
         setup.app_data.lock().containers.items[0].state = State::Exited;
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let port_max_lens = setup.app_data.lock().get_longest_port();
+        let ports = setup.app_data.lock().get_selected_ports();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &setup.app_data.lock().config.app_colors, f, &fd);
+                super::draw(
+                    setup.area,
+                    &setup.app_data.lock().config.app_colors,
+                    f,
+                    port_max_lens,
+                    ports
+                        .as_ref()
+                        .map(|(ports, state)| (ports.as_slice(), *state)),
+                );
             })
             .unwrap();
 
@@ -298,11 +367,20 @@ mod tests {
         colors.chart_ports.text = Color::Green;
         colors.chart_ports.title = Color::Magenta;
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let port_max_lens = setup.app_data.lock().get_longest_port();
+        let ports = setup.app_data.lock().get_selected_ports();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &colors, f, &fd);
+                super::draw(
+                    setup.area,
+                    &colors,
+                    f,
+                    port_max_lens,
+                    ports
+                        .as_ref()
+                        .map(|(ports, state)| (ports.as_slice(), *state)),
+                );
             })
             .unwrap();
 
@@ -363,11 +441,20 @@ mod tests {
         ] {
             setup.app_data.lock().containers.items[0].state = i.0;
 
-            let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+            let port_max_lens = setup.app_data.lock().get_longest_port();
+            let ports = setup.app_data.lock().get_selected_ports();
             setup
                 .terminal
                 .draw(|f| {
-                    super::draw(setup.area, &colors, f, &fd);
+                    super::draw(
+                        setup.area,
+                        &colors,
+                        f,
+                        port_max_lens,
+                        ports
+                            .as_ref()
+                            .map(|(ports, state)| (ports.as_slice(), *state)),
+                    );
                 })
                 .unwrap();
 

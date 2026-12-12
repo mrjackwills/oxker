@@ -1,6 +1,5 @@
-use std::{rc::Rc, sync::Arc};
+use std::rc::Rc;
 
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -18,11 +17,11 @@ use crate::{
 /// Generate a header paragraph with it's width
 fn gen_header<'a>(
     colors: &AppColors,
-    fd: &FrameData,
+    sorted_by: Option<(Header, SortedOrder)>,
     header: Header,
     width: usize,
 ) -> (Paragraph<'a>, u16) {
-    let block = gen_header_block(colors, fd, header);
+    let block = gen_header_block(colors, sorted_by, header);
 
     let text = format!(
         "{x:<width$}{MARGIN}",
@@ -36,11 +35,15 @@ fn gen_header<'a>(
 }
 
 // Generate a block for the header, if the header is currently being used to sort a column, then highlight it white
-fn gen_header_block<'a>(colors: &AppColors, fd: &FrameData, header: Header) -> (Color, &'a str) {
+fn gen_header_block<'a>(
+    colors: &AppColors,
+    sorted_by: Option<(Header, SortedOrder)>,
+    header: Header,
+) -> (Color, &'a str) {
     let mut color = colors.headers_bar.text;
     let mut suffix = "";
-    if let Some((a, b)) = &fd.sorted_by
-        && &header == a
+    if let Some((a, b)) = sorted_by
+        && header == a
     {
         match b {
             SortedOrder::Asc => suffix = " ▲",
@@ -85,7 +88,7 @@ fn draw_help(
     f: &mut Frame,
     fd: &FrameData,
     help_text: String,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
     split_bar: &Rc<[Rect]>,
 ) {
     let help_text_color = if fd.status.contains(&Status::Help) {
@@ -100,9 +103,7 @@ fn draw_help(
 
     // If no containers, don't display the headers, could maybe do this first?
     let help_index = if fd.has_containers { 2 } else { 0 };
-    gui_state
-        .lock()
-        .update_region_map(Region::HelpPanel, split_bar[help_index]);
+    gui_state.update_region_map(Region::HelpPanel, split_bar[help_index]);
     f.render_widget(help_paragraph, split_bar[help_index]);
 }
 
@@ -118,8 +119,9 @@ fn draw_loading_spinner(colors: &AppColors, f: &mut Frame, fd: &FrameData, rect:
 fn draw_columns(
     colors: &AppColors,
     f: &mut Frame,
+    sorted_by: Option<(Header, SortedOrder)>,
     fd: &FrameData,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
     split_bar: &Rc<[Rect]>,
 ) {
     if fd.has_containers {
@@ -144,7 +146,7 @@ fn draw_columns(
         let header_data = header_meta
             .into_iter()
             .filter_map(|(header, width)| {
-                let header_block = gen_header(colors, fd, header, usize::from(width));
+                let header_block = gen_header(colors, sorted_by, header, usize::from(width));
                 counter += header_block.1;
                 if counter <= header_section_width {
                     Some((header_block.0, header, Constraint::Max(header_block.1)))
@@ -161,9 +163,7 @@ fn draw_columns(
 
         for (index, (paragraph, header, _)) in header_data.into_iter().enumerate() {
             let rect = headers_section[index];
-            gui_state
-                .lock()
-                .update_region_map(Region::Header(header), rect);
+            gui_state.update_region_map(Region::Header(header), rect);
             f.render_widget(paragraph, rect);
         }
     }
@@ -175,7 +175,8 @@ pub fn draw(
     colors: &AppColors,
     f: &mut Frame,
     fd: &FrameData,
-    gui_state: &Arc<Mutex<GuiState>>,
+    sorted_by: Option<(Header, SortedOrder)>,
+    gui_state: &mut GuiState,
     keymap: &Keymap,
 ) {
     let gen_style = |bg: Option<Color>, fg: Color| {
@@ -210,7 +211,7 @@ pub fn draw(
         .split(area);
 
     draw_loading_spinner(colors, f, fd, split_bar[0]);
-    draw_columns(colors, f, fd, gui_state, &split_bar);
+    draw_columns(colors, f, sorted_by, fd, gui_state, &split_bar);
     draw_help(colors, f, fd, help_text, gui_state, &split_bar);
 }
 
@@ -240,6 +241,7 @@ mod tests {
         setup.app_data.lock().containers = StatefulList::new(vec![]);
 
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let sorted_by = setup.app_data.lock().get_sorted();
 
         setup
             .terminal
@@ -249,7 +251,8 @@ mod tests {
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    sorted_by,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -273,6 +276,7 @@ mod tests {
 
         let mut fd = FrameData::from((&setup.app_data, &setup.gui_state));
         fd.status.insert(Status::Help);
+        let sorted_by = setup.app_data.lock().get_sorted();
         setup
             .terminal
             .draw(|f| {
@@ -281,7 +285,8 @@ mod tests {
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    sorted_by,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -301,6 +306,7 @@ mod tests {
     fn test_draw_blocks_headers_some_containers() {
         let mut setup = test_setup(140, 1, true, true);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let sorted_by = setup.app_data.lock().get_sorted();
         setup
             .terminal
             .draw(|f| {
@@ -309,7 +315,8 @@ mod tests {
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    sorted_by,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -337,6 +344,7 @@ mod tests {
     fn test_draw_blocks_headers_some_containers_reduced_width() {
         let mut setup = test_setup(80, 1, true, true);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let sorted_by = setup.app_data.lock().get_sorted();
 
         setup
             .terminal
@@ -346,7 +354,8 @@ mod tests {
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    sorted_by,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -376,6 +385,7 @@ mod tests {
         let uuid = Uuid::new_v4();
         setup.gui_state.lock().next_loading(uuid);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let sorted_by = setup.app_data.lock().get_sorted();
 
         setup
             .terminal
@@ -385,7 +395,8 @@ mod tests {
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    sorted_by,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -415,7 +426,8 @@ mod tests {
         let uuid = Uuid::new_v4();
         setup.gui_state.lock().next_loading(uuid);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
-        let keymap = &setup.app_data.lock().config.keymap;
+        let sorted_by = setup.app_data.lock().get_sorted();
+        let keymap = setup.app_data.lock().config.keymap.clone();
 
         let mut colors = AppColors::new();
         colors.headers_bar.background = Color::Black;
@@ -426,7 +438,15 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, &colors, f, &fd, &setup.gui_state, keymap);
+                super::draw(
+                    setup.area,
+                    &colors,
+                    f,
+                    &fd,
+                    sorted_by,
+                    &mut setup.gui_state.lock(),
+                    &keymap,
+                );
             })
             .unwrap();
 
@@ -453,6 +473,7 @@ mod tests {
     fn test_draw_blocks_headers_custom_keymap_one_definition() {
         let mut setup = test_setup(140, 1, true, true);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let sorted_by = setup.app_data.lock().get_sorted();
         let mut keymap = Keymap::new();
 
         keymap.toggle_help = (KeyCode::Char('T'), None);
@@ -465,7 +486,8 @@ mod tests {
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    sorted_by,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -479,6 +501,7 @@ mod tests {
     fn test_draw_blocks_headers_custom_keymap_two_definitions() {
         let mut setup = test_setup(140, 1, true, true);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let sorted_by = setup.app_data.lock().get_sorted();
         let mut keymap = Keymap::new();
 
         keymap.toggle_help = (KeyCode::Char('T'), Some(KeyCode::Tab));
@@ -490,7 +513,8 @@ mod tests {
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    sorted_by,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -524,8 +548,9 @@ mod tests {
             #[test]
             fn $name() {
                 let mut setup = test_setup(140, 1, true, true);
-                let mut fd = FrameData::from((&setup.app_data, &setup.gui_state));
-                fd.sorted_by = Some(($header, $order));
+                setup.app_data.lock().sorted_by = Some(($header, $order));
+                let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+                let sorted_by = setup.app_data.lock().get_sorted();
                 setup
                     .terminal
                     .draw(|f| {
@@ -534,7 +559,8 @@ mod tests {
                             &AppColors::new(),
                             f,
                             &fd,
-                            &setup.gui_state,
+                            sorted_by,
+                            &mut setup.gui_state.lock(),
                             &Keymap::new(),
                         );
                     })

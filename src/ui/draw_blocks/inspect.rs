@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -106,11 +103,11 @@ pub fn draw(
     f: &mut Frame,
     colors: &AppColors,
     data: &InspectData,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
     keymap: &Keymap,
 ) {
     let rect = f.area();
-    let offset = gui_state.lock().get_inspect_offset();
+    let offset = gui_state.get_inspect_offset();
     // +2 to account for the border
     let height = data
         .height
@@ -123,7 +120,7 @@ pub fn draw(
     let upper_title = generate_upper_title(data, keymap);
     let lower_title = generate_lower_title(height, width, offset);
 
-    gui_state.lock().set_inspect_offset_max(ScrollOffset {
+    gui_state.set_inspect_offset_max(ScrollOffset {
         x: width,
         y: height,
     });
@@ -178,7 +175,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -212,7 +209,13 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(f, &colors, &INSPECT_DATA, &setup.gui_state, &Keymap::new());
+                super::draw(
+                    f,
+                    &colors,
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
+                    &Keymap::new(),
+                );
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -250,7 +253,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -291,7 +294,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -331,7 +334,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -372,7 +375,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -415,7 +418,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -452,7 +455,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -472,7 +475,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -508,7 +511,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -529,7 +532,7 @@ mod tests {
                     f,
                     &AppColors::new(),
                     &INSPECT_DATA,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })

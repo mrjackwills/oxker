@@ -1,7 +1,4 @@
-use std::sync::Arc;
-
 use super::MARGIN;
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},
@@ -102,18 +99,26 @@ fn format_containers<'a>(colors: &AppColors, i: &ContainerItem, widths: &Columns
 
 /// Draw the containers panel
 pub fn draw(
-    app_data: &Arc<Mutex<AppData>>,
+    app_data: &mut AppData,
     area: Rect,
     colors: &AppColors,
     f: &mut Frame,
     fd: &FrameData,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
 ) {
-    let block = generate_block(area, colors, fd, gui_state, SelectablePanel::Containers)
-        .bg(colors.containers.background);
+    let title = app_data.get_container_title();
+    let block = generate_block(
+        area,
+        colors,
+        fd,
+        gui_state,
+        SelectablePanel::Containers,
+        &title,
+        None,
+    )
+    .bg(colors.containers.background);
 
     let items = app_data
-        .lock()
         .get_container_items()
         .iter()
         .map(|i| ListItem::new(format_containers(colors, i, &fd.columns)))
@@ -122,7 +127,7 @@ pub fn draw(
     if items.is_empty() {
         let text = if fd.filter_term.is_some() {
             "no containers match filter"
-        } else if fd.is_loading {
+        } else if gui_state.is_loading() {
             &format!("loading {}", fd.loading_icon)
         } else {
             "no containers running"
@@ -137,7 +142,7 @@ pub fn draw(
             .block(block)
             .highlight_style(Style::default().add_modifier(Modifier::BOLD))
             .highlight_symbol(CIRCLE);
-        f.render_stateful_widget(items, area, app_data.lock().get_container_state());
+        f.render_stateful_widget(items, area, app_data.get_container_state());
     }
 }
 
@@ -177,12 +182,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -207,12 +212,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -237,12 +242,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &setup.fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -281,12 +286,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -312,12 +317,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -370,12 +375,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -431,12 +436,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -457,12 +462,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -484,12 +489,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -510,12 +515,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -537,12 +542,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -600,12 +605,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -658,12 +663,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -691,12 +696,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -750,12 +755,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -786,12 +791,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -821,12 +826,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -855,12 +860,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -891,12 +896,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -926,12 +931,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -961,12 +966,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -997,12 +1002,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -1030,12 +1035,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -1056,12 +1061,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -1081,12 +1086,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -1106,12 +1111,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -1132,12 +1137,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -1159,12 +1164,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
                     &AppColors::new(),
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();

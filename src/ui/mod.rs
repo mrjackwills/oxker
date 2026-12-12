@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use ratatui::{
     Frame, Terminal,
     backend::CrosstermBackend,
-    layout::{Constraint, Direction, Layout, Position},
+    layout::{Constraint, Direction, Layout, Position, Rect},
 };
 use std::{
     collections::HashSet,
@@ -29,10 +29,7 @@ pub use redraw::Rerender;
 pub use self::color_match::*;
 pub use self::gui_state::{DeleteButton, GuiState, SelectablePanel, Status};
 use crate::{
-    app_data::{
-        AppData, ChartsData, Columns, ContainerId, ContainerPorts, FilterBy, Header, InspectData,
-        LogSearch, SortedOrder, State,
-    },
+    app_data::{AppData, ChartsData, Columns, FilterBy},
     app_error::AppError,
     config::Config,
     input_handler::InputMessages,
@@ -235,17 +232,18 @@ impl Ui {
 
         while self.is_running.load(Ordering::SeqCst) {
             if self.should_redraw(&mut drawn_at, docker_interval_ms) {
-                let fd = FrameData::from(&*self);
-
-                let exec = fd.status.contains(&Status::Exec);
-                if exec {
+                // TODO this can be a tx/rx - with a single try attempt or a timeout?
+                if self.gui_state.lock().get_exec_mode().is_some() {
                     self.exec().await;
                 }
 
                 if self
                     .terminal
                     .draw(|frame| {
-                        draw_frame(&self.app_data, &self.config, frame, &fd, &self.gui_state);
+                        let mut app_data = self.app_data.lock();
+                        let mut gui_state = self.gui_state.lock();
+                        let fd = FrameData::new(&app_data, &gui_state);
+                        draw_frame(&mut app_data, &self.config, frame, &fd, &mut gui_state);
                     })
                     .is_err()
                 {
@@ -301,180 +299,205 @@ impl Ui {
     }
 }
 
-/// Only shoe the command panel if containers running, and read_only is false
-const fn show_command_panel(fd: &FrameData) -> bool {
-    fd.has_containers && !fd.read_only
-}
-
-/// Frequent data required by multiple frame drawing functions, can reduce mutex reads by placing it all in here
-/// TODO refactor this
+/// Frequent data required by multiple frame drawing functions
 #[derive(Debug, Clone)]
-#[allow(clippy::struct_excessive_bools)]
 pub struct FrameData {
     chart_data: Option<ChartsData>,
-    color_logs: bool,
     columns: Columns,
-    container_title: String,
-    delete_confirm: Option<ContainerId>,
     filter_by: FilterBy,
     filter_term: Option<String>,
     has_containers: bool,
-    has_error: Option<AppError>,
-    info_text: Option<(String, Instant)>,
-    inspect_data: Option<InspectData>,
-    is_loading: bool,
     loading_icon: String,
-    log_height: u16,
-    log_search: Option<LogSearch>,
-    log_title: String,
     port_max_lens: (usize, usize, usize),
-    ports: Option<(Vec<ContainerPorts>, State)>,
-    read_only: bool,
-    scroll_title: Option<String>,
-    selected_panel: SelectablePanel,
-    show_logs: bool,
-    sorted_by: Option<(Header, SortedOrder)>,
     status: HashSet<Status>,
 }
 
-// TODO refactor this?
-impl From<&Ui> for FrameData {
-    fn from(ui: &Ui) -> Self {
-        let (mut app_data, gui_data) = (ui.app_data.lock(), ui.gui_state.lock());
-
+impl FrameData {
+    /// Snapshot of the data that one frame needs
+    /// Call it whilst both guards are held, then give those guards to `draw_frame`
+    pub fn new(app_data: &AppData, gui_state: &GuiState) -> Self {
         let (filter_by, filter_term) = app_data.get_filter();
         Self {
             chart_data: app_data.get_chart_data(),
-            color_logs: app_data.config.color_logs,
             columns: app_data.get_width(),
-            container_title: app_data.get_container_title(),
-            delete_confirm: gui_data.get_delete_container(),
             filter_by,
             filter_term: filter_term.cloned(),
             has_containers: app_data.get_container_len() > 0,
-            log_search: app_data.gen_log_search(),
-            has_error: app_data.get_error(),
-            info_text: gui_data.info_box_text.clone(),
-            is_loading: gui_data.is_loading(),
-            inspect_data: app_data.get_inspect_data(),
-            show_logs: gui_data.get_show_logs(),
-            loading_icon: gui_data.get_loading().to_string(),
-            log_height: gui_data.get_log_height(),
-            log_title: app_data.get_log_title(),
+            loading_icon: gui_state.get_loading().to_string(),
             port_max_lens: app_data.get_longest_port(),
-            ports: app_data.get_selected_ports(),
-            read_only: app_data.config.read_only,
-            scroll_title: app_data.get_scroll_title(gui_data.get_screen_width()),
-            selected_panel: gui_data.get_selected_panel(),
-            sorted_by: app_data.get_sorted(),
-            status: gui_data.get_status(),
+            status: gui_state.get_status(),
         }
     }
 }
 
-/// Draw the main ui to a frame of the terminal
-fn draw_frame(
-    app_data: &Arc<Mutex<AppData>>,
-    config: &Config,
-    f: &mut Frame,
-    fd: &FrameData,
-    gui_state: &Arc<Mutex<GuiState>>,
-) {
-    let contains_filter = fd.status.contains(&Status::Filter);
-    let contains_search_logs = fd.status.contains(&Status::SearchLogs);
-    let contains_inspect = fd.status.contains(&Status::Inspect);
+/// Every area that one frame draws into
+struct FrameLayout {
+    header: Rect,
+    /// Filter bar or log search bar
+    bottom_bar: Option<Rect>,
+    containers: Rect,
+    logs: Option<Rect>,
+    commands: Option<Rect>,
+    charts: Option<(Rect, Rect)>,
+    ports: Option<Rect>,
+}
 
-    if contains_inspect && let Some(inspect_data) = &fd.inspect_data {
-        draw_blocks::inspect::draw(
-            f,
-            &config.app_colors,
-            inspect_data,
-            gui_state,
-            &config.keymap,
-        );
-    } else {
-        let whole_layout = Layout::default()
+impl FrameLayout {
+    fn new(area: Rect, fd: &FrameData, gui_state: &GuiState, config: &Config) -> Self {
+        let show_logs = gui_state.get_show_logs();
+        let bottom_bar_open =
+            fd.status.contains(&Status::Filter) || fd.status.contains(&Status::SearchLogs);
+
+        let rows = Layout::default()
             .direction(Direction::Vertical)
-            .constraints(if contains_filter || contains_search_logs {
+            .constraints(if bottom_bar_open {
                 vec![Constraint::Max(1), Constraint::Min(1), Constraint::Max(1)]
             } else {
                 vec![Constraint::Max(1), Constraint::Min(1)]
             })
-            .split(f.area());
+            .split(area);
 
-        draw_blocks::headers::draw(
-            whole_layout[0],
-            &config.app_colors,
-            f,
-            fd,
-            gui_state,
-            &config.keymap,
-        );
-
-        if let Some(rect) = whole_layout.get(2) {
-            if contains_filter {
-                draw_blocks::filter::draw(*rect, &config.app_colors, f, fd);
-            } else {
-                draw_blocks::search_logs::draw(*rect, &config.app_colors, f, fd, &config.keymap);
-            }
-        }
-
-        let upper_main = Layout::default()
+        // Containers + logs above, charts + ports below
+        let main_rows = Layout::default()
             .direction(Direction::Vertical)
             .constraints(if fd.has_containers {
                 vec![Constraint::Percentage(75), Constraint::Percentage(25)]
             } else {
                 vec![Constraint::Percentage(100), Constraint::Percentage(0)]
             })
-            .split(whole_layout[1]);
+            .split(rows[1]);
 
-        let containers_logs_section = Layout::default()
+        let containers_logs = Layout::default()
             .direction(Direction::Vertical)
-            .constraints(if fd.show_logs {
-                vec![Constraint::Min(6), Constraint::Percentage(fd.log_height)]
+            .constraints(if show_logs {
+                vec![
+                    Constraint::Min(6),
+                    Constraint::Percentage(gui_state.get_log_height()),
+                ]
             } else {
                 vec![Constraint::Percentage(100)]
             })
-            .split(upper_main[0]);
+            .split(main_rows[0]);
 
         // Containers + docker commands
         let containers_commands = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints(if show_command_panel(fd) {
+            .constraints(if fd.has_containers && !config.read_only {
                 vec![Constraint::Percentage(90), Constraint::Percentage(10)]
             } else {
                 vec![Constraint::Percentage(100)]
             })
-            .split(containers_logs_section[0]);
+            .split(containers_logs[0]);
+
+        let charts_ports = fd.has_containers.then(|| {
+            // Can calculate the max string length here, and then use that to keep the ports section as small as possible (+2 for some padding + border)
+            let ports_len = u16::try_from(
+                fd.port_max_lens
+                    .0
+                    .saturating_add(fd.port_max_lens.1)
+                    .saturating_add(fd.port_max_lens.2)
+                    .saturating_add(2),
+            )
+            .unwrap_or(26);
+
+            let lower = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints([Constraint::Min(1), Constraint::Max(ports_len)])
+                .split(main_rows[1]);
+
+            let charts = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints([Constraint::Percentage(66), Constraint::Percentage(33)])
+                .split(lower[0]);
+
+            ((charts[0], charts[1]), lower[1])
+        });
+        let (charts, ports) = charts_ports.unzip();
+
+        Self {
+            header: rows[0],
+            bottom_bar: rows.get(2).copied(),
+            containers: containers_commands[0],
+            logs: show_logs.then(|| containers_logs[1]),
+            commands: containers_commands.get(1).copied(),
+            charts,
+            ports,
+        }
+    }
+}
+
+/// Draw the main ui to a frame of the terminal
+fn draw_frame(
+    app_data: &mut AppData,
+    config: &Config,
+    f: &mut Frame,
+    fd: &FrameData,
+    gui_state: &mut GuiState,
+) {
+    let contains_filter = fd.status.contains(&Status::Filter);
+
+    if fd.status.contains(&Status::Inspect)
+        && let Some(inspect_data) = app_data.get_inspect_data()
+    {
+        draw_blocks::inspect::draw(
+            f,
+            &config.app_colors,
+            &inspect_data,
+            gui_state,
+            &config.keymap,
+        );
+    } else {
+        let layout = FrameLayout::new(f.area(), fd, gui_state, config);
+
+        draw_blocks::headers::draw(
+            layout.header,
+            &config.app_colors,
+            f,
+            fd,
+            app_data.get_sorted(),
+            gui_state,
+            &config.keymap,
+        );
+
+        if let Some(rect) = layout.bottom_bar {
+            if contains_filter {
+                draw_blocks::filter::draw(
+                    rect,
+                    &config.app_colors,
+                    f,
+                    fd.filter_by,
+                    fd.filter_term.as_deref(),
+                );
+            } else {
+                draw_blocks::search_logs::draw(
+                    rect,
+                    &config.app_colors,
+                    f,
+                    app_data.gen_log_search().as_ref(),
+                    &config.keymap,
+                );
+            }
+        }
 
         draw_blocks::containers::draw(
             app_data,
-            containers_commands[0],
+            layout.containers,
             &config.app_colors,
             f,
             fd,
             gui_state,
         );
 
-        if fd.show_logs {
-            draw_blocks::logs::draw(
-                app_data,
-                containers_logs_section[1],
-                &config.app_colors,
-                f,
-                fd,
-                gui_state,
-            );
+        if let Some(rect) = layout.logs {
+            draw_blocks::logs::draw(app_data, rect, &config.app_colors, f, fd, gui_state);
         }
 
-        if let Some(id) = fd.delete_confirm.as_ref() {
-            app_data.lock().get_container_name_by_id(id).map_or_else(
-                || {
-                    // If a container is deleted outside of oxker but whilst the Delete Confirm dialog is open, it can get caught in kind of a dead lock situation
-                    // so if in that unique situation, just clear the delete_container id
-                    gui_state.lock().set_delete_container(None);
-                },
-                |name| {
+        if let Some(id) = gui_state.get_delete_container().as_ref() {
+            match app_data.get_container_name_by_id(id) {
+                // If a container is deleted outside of oxker but whilst the Delete Confirm dialog is open, it can get caught in kind of a dead lock situation
+                // so if in that unique situation, just clear the delete_container id
+                None => gui_state.set_delete_container(None),
+                Some(name) => {
                     draw_blocks::delete_confirm::draw(
                         &config.app_colors,
                         f,
@@ -482,36 +505,31 @@ fn draw_frame(
                         &config.keymap,
                         name,
                     );
-                },
-            );
+                }
+            }
         }
 
         // only draw the commands panel when it is visible
-        if let Some(rect) = containers_commands.get(1) {
-            draw_blocks::commands::draw(app_data, *rect, &config.app_colors, f, fd, gui_state);
+        if let Some(rect) = layout.commands {
+            draw_blocks::commands::draw(app_data, rect, &config.app_colors, f, fd, gui_state);
         }
 
         // only draw charts + ports if there are containers
-        if fd.has_containers {
-            // Can calculate the max string length here, and then use that to keep the ports section as small as possible (+4 for some padding + border)
-            let ports_len =
-                u16::try_from(fd.port_max_lens.0 + fd.port_max_lens.1 + fd.port_max_lens.2 + 2)
-                    .unwrap_or(26);
+        if let (Some((chart_cpu_mem, chart_bandwidth)), Some(rect)) = (layout.charts, layout.ports)
+        {
+            draw_blocks::chart_cpu_mem::draw(chart_cpu_mem, &config.app_colors, f, fd);
+            draw_blocks::chart_bandwidth::draw(chart_bandwidth, &config.app_colors, f, fd);
 
-            let lower = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([Constraint::Min(1), Constraint::Max(ports_len)])
-                .split(upper_main[1]);
-
-            let charts_rect = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([Constraint::Percentage(66), Constraint::Percentage(33)])
-                .split(lower[0]);
-
-            draw_blocks::chart_cpu_mem::draw(charts_rect[0], &config.app_colors, f, fd);
-            draw_blocks::chart_bandwidth::draw(charts_rect[1], &config.app_colors, f, fd);
-
-            draw_blocks::ports::draw(lower[1], &config.app_colors, f, fd);
+            draw_blocks::ports::draw(
+                rect,
+                &config.app_colors,
+                f,
+                fd.port_max_lens,
+                app_data
+                    .get_selected_ports()
+                    .as_ref()
+                    .map(|(ports, state)| (ports.as_slice(), *state)),
+            );
         }
 
         // Check if error, and show popup if so
@@ -520,11 +538,97 @@ fn draw_frame(
         }
     }
 
-    if let Some((text, instant)) = fd.info_text.as_ref() {
-        draw_blocks::info::draw(&config.app_colors, f, gui_state, instant, text.to_owned());
+    if let Some((text, instant)) = gui_state.info_box_text.clone() {
+        draw_blocks::info::draw(&config.app_colors, f, gui_state, &instant, text.to_owned());
     }
 
-    if let Some(error) = fd.has_error.as_ref() {
-        draw_blocks::error::draw(&config.app_colors, error, f, None, &config.keymap, None);
+    if let Some(error) = app_data.get_error() {
+        draw_blocks::error::draw(&config.app_colors, &error, f, None, &config.keymap, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FrameLayout, draw_blocks};
+    use ratatui::layout::Rect;
+
+    /// Every area of the layout, in the order that they are drawn
+    fn all_areas(layout: &FrameLayout) -> Vec<Rect> {
+        let mut areas = vec![layout.header, layout.containers];
+        areas.extend(layout.bottom_bar);
+        areas.extend(layout.logs);
+        areas.extend(layout.commands);
+        if let Some((cpu, bandwidth)) = layout.charts {
+            areas.extend([cpu, bandwidth]);
+        }
+        areas.extend(layout.ports);
+        areas
+    }
+
+    /// Each area has a size, sits inside the frame, and touches no other area
+    fn assert_areas(area: Rect, layout: &FrameLayout) {
+        let areas = all_areas(layout);
+
+        for rect in &areas {
+            assert!(rect.width > 0 && rect.height > 0, "{rect:?} has no size");
+            assert_eq!(area.union(*rect), area, "{rect:?} is outside {area:?}");
+        }
+
+        for (id, first) in areas.iter().enumerate() {
+            for second in &areas[id + 1..] {
+                let overlap = first.intersection(*second);
+                assert!(
+                    overlap.width == 0 || overlap.height == 0,
+                    "{first:?} overlaps {second:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_frame_layout_areas() {
+        let setup = draw_blocks::tests::test_setup(160, 30, true, true);
+        let app_data = setup.app_data.lock();
+        let layout = FrameLayout::new(
+            setup.area,
+            &setup.fd,
+            &setup.gui_state.lock(),
+            &app_data.config,
+        );
+
+        assert_areas(setup.area, &layout);
+        assert!(layout.bottom_bar.is_none());
+        assert!(layout.logs.is_some());
+        assert!(layout.commands.is_some());
+        assert!(layout.charts.is_some());
+        assert!(layout.ports.is_some());
+    }
+
+    #[test]
+    fn test_frame_layout_areas_no_containers() {
+        let setup = draw_blocks::tests::test_setup(160, 30, true, false);
+        let mut app_data = setup.app_data.lock();
+        app_data.containers.items.clear();
+        let gui_state = setup.gui_state.lock();
+        let fd = super::FrameData::new(&app_data, &gui_state);
+        let layout = FrameLayout::new(setup.area, &fd, &gui_state, &app_data.config);
+
+        assert_areas(setup.area, &layout);
+        assert!(layout.charts.is_none());
+        assert!(layout.ports.is_none());
+        assert!(layout.commands.is_none());
+    }
+
+    #[test]
+    fn test_frame_layout_areas_with_bottom_bar() {
+        let setup = draw_blocks::tests::test_setup(160, 30, true, true);
+        setup.gui_state.lock().status_push(super::Status::Filter);
+        let app_data = setup.app_data.lock();
+        let gui_state = setup.gui_state.lock();
+        let fd = super::FrameData::new(&app_data, &gui_state);
+        let layout = FrameLayout::new(setup.area, &fd, &gui_state, &app_data.config);
+
+        assert_areas(setup.area, &layout);
+        assert!(layout.bottom_bar.is_some());
     }
 }
