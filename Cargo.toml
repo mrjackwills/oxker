@@ -50,7 +50,6 @@ uuid = { version = "1.29", features = ["fast-rng", "v4"] }
 
 [dev-dependencies]
 insta = "1.49"
-serde_json = { version = "1.0", features = ["preserve_order"] }
 
 [profile.release]
 lto = true
@@ -58,7 +57,6 @@ codegen-units = 1
 panic = 'abort'
 strip = true
 debug = false
-
 
 [package.metadata.deb]
 maintainer = "Jack Wills <email@mrjackwills.com>"

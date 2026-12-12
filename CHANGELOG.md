@@ -5,7 +5,7 @@
 + Rust version bump to 1.97.0, [06862027e208611edcbcd1d143c5d05348ee20c6]
 
 ### Features
-+ Abrdiged logs. Defaults to 25000 lines, changeable via `-l` CLI argument, or `log_length` in config file, 0 for unlimited,[b1b0b9587bbb65804864565a64bca0383cf32f88], [4a88e2cf5dce9a16bbf4d7804bb313443c994a8c]
++ Abridged logs. Defaults to 25000 lines, changeable via `-l` CLI argument, or `log_length` in config file, 0 for unlimited,[b1b0b9587bbb65804864565a64bca0383cf32f88], [4a88e2cf5dce9a16bbf4d7804bb313443c994a8c]
 + SSH Docker host tunneling, `--host ssh://[user@]host[:port][/remote/socket]`, merges #91, thanks [paolo-moldovan](https://github.com/paolo-moldovan), [f82527f1a7643fa6066776775028b21aab709e70]
 + toggle visibility of stopped containers, `show_stopped` config value & `toggle_show_stopped` keymap entry, merges #99, thanks [jonas-grgt](https://github.com/jonas-grgt), [653c13f983ac150909ed6aee45865fac73ff42bb]
 + read only mode, `--read-only` / `--ro` cli arguments, or `read_only` config setting, closes #88, [602bafa3543e24e7f5b7f2e33d3720aadfa7551c]
@@ -30,6 +30,7 @@
 + Docker network typo, [a37a9ef35f0dd3227e791f4f411ae14177aa72e4]
 
 ### Refactors
++ DrawFrame lock app_data & gui_state, FrameData minimized, [541862a143e4d9f9f471982d2c3a5a4a58c283e5], [4fc02f0e7342261911fe1d91230f5b79c1f8b444]
 + empty line removed, [8b4ffe2adad37d07cb36cc25fed56abf3f95c544]
 + get_container_name_by_id remove mut, [997689ecdde5e9133ac99908474faae1c3eb933c]
 + get_containers_read_only, [33e0796c0dac2fa1337ce775eef83ddff453bf92]
@@ -39,7 +40,6 @@
 + space removed, [e473a063e40704f5ad315336a1e12141ad363fdf]
 + duplicate merge_args code removed, [508f05ff64244e2d2ed9440c6f5e0551757eeb0b]
 + text search on update, [f15b791c91d9cd8ba6c0a78950740eef1fda67c6]
-+ DrawFrame and FrameData, [541862a143e4d9f9f471982d2c3a5a4a58c283e5], [4fc02f0e7342261911fe1d91230f5b79c1f8b444]
 + InputHandler docker update on container scroll only, [45b74049717e9f26e65b11b5e44b386e54b1caef]
 + bandwidthstat max, [f0eb4f378dd8f16e08614e30460dd98c23949b05]
 
