@@ -1,8 +1,12 @@
 use anyhow::Result;
 use crossterm::{
+    cursor::MoveTo,
     event::{self, DisableMouseCapture, Event},
     execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+    terminal::{
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
+        enable_raw_mode,
+    },
 };
 use parking_lot::Mutex;
 use ratatui::{
@@ -103,10 +107,16 @@ impl Ui {
     /// Setup the terminal for full-screen drawing mode, with mouse capture
     fn setup_terminal() -> Result<Terminal<CrosstermBackend<Stdout>>> {
         Self::init_terminal()?;
+        Self::new_terminal()
+    }
+
+    /// Create new terminal
+    fn new_terminal() -> Result<Terminal<CrosstermBackend<Stdout>>> {
         let backend = CrosstermBackend::new(io::stdout());
         Ok(Terminal::new(backend)?)
     }
 
+    /// Initialise new terminal settings
     fn init_terminal() -> Result<()> {
         enable_raw_mode()?;
         let mut stdout = io::stdout();
@@ -116,11 +126,7 @@ impl Ui {
     }
 
     /// reset the terminal back to default settings
-    /// Clear before leaving the alternate screen only. A clear after the switch would erase the
-    /// screen contents that the terminal restored, and the shell prompt would be gone.
     pub fn reset_terminal(&mut self) -> Result<()> {
-        self.terminal.clear()?;
-
         execute!(
             self.terminal.backend_mut(),
             LeaveAlternateScreen,
@@ -129,6 +135,31 @@ impl Ui {
         disable_raw_mode()?;
         self.terminal.set_cursor_position(self.cursor_position)?;
         Ok(self.terminal.show_cursor()?)
+    }
+
+    /// Prepare terminal for exec mode
+    fn suspend_terminal(&mut self) -> Result<()> {
+        execute!(
+            self.terminal.backend_mut(),
+            DisableMouseCapture,
+            Clear(ClearType::All),
+            MoveTo(0, 0)
+        )?;
+        disable_raw_mode()?;
+        Ok(self.terminal.show_cursor()?)
+    }
+
+    /// Resume terminal after exec mode.
+    fn resume_terminal(&mut self) -> Result<()> {
+        enable_raw_mode()?;
+        execute!(
+            self.terminal.backend_mut(),
+            Clear(ClearType::All),
+            MoveTo(0, 0)
+        )?;
+        Self::enable_mouse_capture()?;
+        self.terminal = Self::new_terminal()?;
+        Ok(())
     }
 
     /// Draw the the error message ui, for 5 seconds, with a countdown
@@ -175,7 +206,6 @@ impl Ui {
                     .ok();
             }
             redraw = false;
-            // std::thread::sleep(POLL_RATE);
         }
         Ok(())
     }
@@ -187,13 +217,14 @@ impl Ui {
             self.rerender.update_draw();
         }
     }
+
     /// Use external docker cli to exec into a container
     async fn exec(&mut self) {
         let exec_mode = self.gui_state.lock().get_exec_mode();
 
         if let Some(mode) = exec_mode {
-            // leave the tui before the exec session
-            self.reset_terminal().ok();
+            // leave the tui before the exec session, but stay in the alternate screen
+            self.suspend_terminal().ok();
 
             if let Err(e) = mode.run(self.terminal.size().ok()).await {
                 self.app_data
@@ -202,10 +233,7 @@ impl Ui {
             }
 
             // restore the tui after the exec session
-            self.reset_terminal().ok();
-            if let Err(e) = Self::init_terminal() {
-                error!("{e}");
-            }
+            self.resume_terminal().ok();
         }
         self.gui_state.lock().status_del(Status::Exec);
     }
