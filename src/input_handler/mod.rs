@@ -862,16 +862,16 @@ impl InputHandler {
             match selected_panel {
                 SelectablePanel::Containers => {
                     self.app_data.lock().containers_scroll(scroll, multiplier);
+                    self.docker_tx
+                        .send(DockerMessage::UpdateSelectedLog)
+                        .await
+                        .ok();
                 }
                 SelectablePanel::Logs => {
                     self.app_data.lock().log_scroll(scroll, multiplier);
                 }
                 SelectablePanel::Commands => self.app_data.lock().docker_controls_scroll(scroll),
             }
-            self.docker_tx
-                .send(DockerMessage::UpdateSelectedLog)
-                .await
-                .ok();
         }
     }
 }
