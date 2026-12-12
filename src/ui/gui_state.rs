@@ -527,7 +527,7 @@ impl GuiState {
 
     /// Insert a new loading_uuid into HashSet, and advance the loading_index by one frame, or reset to 0 if at end of array
     pub fn next_loading(&mut self, uuid: Uuid) {
-        if self.loading_index >= FRAMES_LEN {
+        if self.loading_index == FRAMES_LEN {
             self.loading_index = 0;
         } else {
             self.loading_index = self.loading_index.saturating_add(1);
