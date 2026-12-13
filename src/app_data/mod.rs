@@ -589,13 +589,6 @@ impl AppData {
         for _ in 0..count {
             self.containers.scroll(scroll);
         }
-        // TODO fix this
-        // if let Some(selected) = self.get_selected_container_id() {
-        // self.docker_tx
-        // .send(DockerMessage::UpdateLog(selected))
-        // .await
-        // .ok();
-        // }
         self.rerender.update_draw();
     }
 
@@ -1156,7 +1149,6 @@ impl AppData {
             for mut i in docker_data.logs {
                 let (log_tz, log_content) = LogsTz::splitter(i.as_str());
                 if show_timestamp {
-                    // maybe only format the visible section, and the rest get formatted on demand?
                     i = format!(
                         "{} {}",
                         log_tz

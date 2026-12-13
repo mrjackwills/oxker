@@ -260,7 +260,7 @@ impl DockerData {
         );
 
         Self::update_all_container_stats_spawn(all_ids, app_data, binate, docker, spawns, tx);
-        // TODO is this doing anything?
+        // TODO is this doing anything? yes
         self.binate = self.binate.toggle();
     }
 
@@ -543,9 +543,7 @@ impl DockerData {
                 DockerMessage::Exec(docker_tx) => {
                     docker_tx.send(Arc::clone(&self.docker)).ok();
                 }
-                // TODO merge these two for the time being?
                 DockerMessage::UpdateEverything => self.update_everything().await,
-                // DockerMessage::UpdateSelectedLog => self.update_everything().await,
                 DockerMessage::Inspect(id) => {
                     let i = self
                         .docker

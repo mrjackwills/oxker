@@ -430,7 +430,6 @@ impl InputHandler {
                 // TODO should only do this is log_search_scroll returns some
                 // Need to wait til app_data and gui_data is combined
                 self.gui_state.lock().set_logs_panel_selected();
-                //
             }
 
             _ if self.keymap.scroll_up.0 == key_code => {
