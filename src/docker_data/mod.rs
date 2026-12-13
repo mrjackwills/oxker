@@ -15,11 +15,10 @@ use std::{
     hash::Hash,
     sync::Arc,
 };
-use tokio::sync::mpsc::{Receiver, Sender};
 use uuid::Uuid;
 
 use crate::{
-    ENTRY_POINT,
+    ENTRY_POINT, Rx, Tx,
     app_data::{AppData, ContainerId, DockerCommand, State},
     app_error::AppError,
     config::Config,
@@ -79,7 +78,7 @@ pub struct DockerData {
     config: Config,
     docker: Arc<Docker>,
     gui_state: Arc<Mutex<GuiState>>,
-    receiver: Receiver<DockerMessage>,
+    // receiver: Rx<DockerMessage>,
     spawns: Arc<Mutex<HashSet<SpawnId>>>,
 }
 
@@ -219,7 +218,7 @@ impl DockerData {
         binate: Binate,
         docker: Arc<Docker>,
         spawns: Arc<Mutex<HashSet<SpawnId>>>,
-        tx: Option<tokio::sync::mpsc::Sender<()>>,
+        tx: Option<Tx<()>>,
     ) {
         tokio::spawn(async move {
             let data = futures::stream::iter(all_ids)
@@ -250,7 +249,7 @@ impl DockerData {
     }
 
     /// Spawn a thread to update the stats of all the containers,
-    fn update_all_container_stats(&mut self, tx: Option<tokio::sync::mpsc::Sender<()>>) {
+    fn update_all_container_stats(&mut self, tx: Option<Tx<()>>) {
         let all_ids = self.app_data.lock().get_all_id_state();
         let binate = self.binate;
 
@@ -359,11 +358,11 @@ impl DockerData {
     async fn update_all_logs(
         all_ids: Vec<(State, ContainerId, u64)>,
         app_data: Arc<Mutex<AppData>>,
+        config_log_len: usize,
         docker: Arc<Docker>,
         spawns: Arc<Mutex<HashSet<SpawnId>>>,
         std_err: bool,
-        tx: Option<tokio::sync::mpsc::Sender<()>>,
-        config_log_len: usize,
+        tx: Option<Tx<()>>,
     ) {
         let data = futures::stream::iter(all_ids)
             .map(|(_state, id, since)| {
@@ -396,22 +395,28 @@ impl DockerData {
         let loading_uuid = Uuid::new_v4();
         GuiState::start_loading_animation(&self.gui_state, loading_uuid);
         self.gui_state.lock().status_push(Status::Init);
-        // Want to know when to stop loading, use a rx/tx! and wait for both message!
 
         self.get_container_summaries().await;
         let all_ids = self.app_data.lock().get_all_id_state();
-        let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+        let (tx, rx) = crossfire::mpsc::bounded_async(2);
         self.update_all_container_stats(Some(tx.clone()));
         tokio::spawn(Self::update_all_logs(
             all_ids,
             Arc::clone(&self.app_data),
+            self.config.log_length,
             Arc::clone(&self.docker),
             Arc::clone(&self.spawns),
             self.config.show_std_err,
             Some(tx),
-            self.config.log_length,
         ));
-        rx.recv_many(&mut vec![], 2).await;
+
+        // If 1, will wait for all the logs to be parsed (or 1500ms, whichever is sooner)
+        // Not sure what I really want here
+        for _ in 0..=0 {
+            rx.recv_with_timer(tokio::time::sleep(std::time::Duration::from_millis(1500)))
+                .await
+                .ok();
+        }
         self.gui_state.lock().status_del(Status::Init);
         self.gui_state.lock().stop_loading_animation(loading_uuid);
     }
@@ -437,11 +442,11 @@ impl DockerData {
             tokio::spawn(Self::update_all_logs(
                 vec![selected_container],
                 app_data,
+                self.config.log_length,
                 docker,
                 spawns,
                 self.config.show_std_err,
                 None,
-                self.config.log_length,
             ));
         }
         self.update_all_container_stats(None);
@@ -521,8 +526,9 @@ impl DockerData {
 
     /// Handle incoming messages, container controls & all container information update
     /// Spawn Docker commands off into own thread
-    async fn message_handler(&mut self) {
-        while let Some(message) = self.receiver.recv().await {
+    async fn message_handler(&mut self, rx: Rx<DockerMessage>) {
+        // let t = self.receiver.recv().await
+        while let Ok(message) = rx.recv().await {
             match message {
                 DockerMessage::ConfirmDelete(id) => {
                     if !self.config.read_only {
@@ -539,7 +545,7 @@ impl DockerData {
                 }
                 // TODO merge these two for the time being?
                 DockerMessage::UpdateEverything => self.update_everything().await,
-                DockerMessage::UpdateSelectedLog => self.update_everything().await,
+                // DockerMessage::UpdateSelectedLog => self.update_everything().await,
                 DockerMessage::Inspect(id) => {
                     let i = self
                         .docker
@@ -561,10 +567,7 @@ impl DockerData {
     }
 
     /// The spawned heartbeat function
-    async fn heartbeat_inner(
-        docker_tx: Sender<DockerMessage>,
-        update_duration: std::time::Duration,
-    ) {
+    async fn heartbeat_inner(docker_tx: Tx<DockerMessage>, update_duration: std::time::Duration) {
         let mut now = std::time::Instant::now();
 
         loop {
@@ -577,7 +580,7 @@ impl DockerData {
     }
 
     /// Send an update message every x ms, where x is the args.docker_interval
-    fn heartbeat(config: &Config, docker_tx: Sender<DockerMessage>) {
+    fn heartbeat(config: &Config, docker_tx: Tx<DockerMessage>) {
         let update_duration =
             std::time::Duration::from_millis(u64::from(config.docker_interval_ms));
         tokio::spawn(Self::heartbeat_inner(docker_tx, update_duration));
@@ -587,24 +590,23 @@ impl DockerData {
     pub async fn start(
         app_data: Arc<Mutex<AppData>>,
         docker: Docker,
-        docker_rx: Receiver<DockerMessage>,
-        docker_tx: Sender<DockerMessage>,
+        docker_rx: Rx<DockerMessage>,
+        docker_tx: Tx<DockerMessage>,
         gui_state: Arc<Mutex<GuiState>>,
     ) {
         let args = app_data.lock().config.clone();
         if app_data.lock().get_error().is_none() {
-            let mut inner = Self {
+            let mut docker_data = Self {
                 app_data,
                 config: args,
                 binate: Binate::One,
                 docker: Arc::new(docker),
                 gui_state,
-                receiver: docker_rx,
                 spawns: Arc::new(Mutex::new(HashSet::new())),
             };
-            inner.initialise_container_data().await;
-            Self::heartbeat(&inner.config, docker_tx);
-            inner.message_handler().await;
+            docker_data.initialise_container_data().await;
+            Self::heartbeat(&docker_data.config, docker_tx);
+            docker_data.message_handler(docker_rx).await;
         }
     }
 }

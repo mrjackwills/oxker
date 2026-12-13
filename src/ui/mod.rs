@@ -21,7 +21,6 @@ use std::{
     time::Duration,
 };
 use std::{sync::atomic::AtomicBool, time::Instant};
-use tokio::sync::mpsc::Sender;
 use tracing::error;
 
 mod color_match;
@@ -33,6 +32,7 @@ pub use redraw::Rerender;
 pub use self::color_match::*;
 pub use self::gui_state::{DeleteButton, GuiState, SelectablePanel, Status};
 use crate::{
+    Tx,
     app_data::{AppData, ChartsData, Columns, FilterBy},
     app_error::AppError,
     config::Config,
@@ -48,7 +48,7 @@ pub struct Ui {
     config: Config,
     cursor_position: Position,
     gui_state: Arc<Mutex<GuiState>>,
-    input_tx: Sender<InputMessages>,
+    input_tx: Tx<InputMessages>,
     is_running: Arc<AtomicBool>,
     now: Instant,
     rerender: Arc<Rerender>,
@@ -72,7 +72,7 @@ impl Ui {
     pub async fn start(
         app_data: Arc<Mutex<AppData>>,
         gui_state: Arc<Mutex<GuiState>>,
-        input_tx: Sender<InputMessages>,
+        input_tx: Tx<InputMessages>,
         is_running: Arc<AtomicBool>,
         rerender: Arc<Rerender>,
     ) {
@@ -306,6 +306,7 @@ impl Ui {
                     self.gui_state.lock().clear_area_map();
                     self.terminal.autoresize().ok();
                     self.gui_state.lock().set_screen_width(width);
+                    // TODO think I need to handle the area map here somehow
                 }
             }
             self.check_clear();

@@ -12,7 +12,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use tokio::sync::mpsc::{Receiver, Sender};
 use tracing::{Level, error, info};
 
 mod app_data;
@@ -34,6 +33,9 @@ const ENTRY_POINT: &str = "/app/oxker";
 const ENV_KEY: &str = "OXKER_RUNTIME";
 const ENV_VALUE: &str = "container";
 const DOCKER_HOST: &str = "DOCKER_HOST";
+
+type Tx<T> = crossfire::MAsyncTx<crossfire::mpsc::Array<T>>;
+type Rx<T> = crossfire::AsyncRx<crossfire::mpsc::Array<T>>;
 
 /// Enable tracing, only really used in debug mode, for now
 /// write to file if `-g` is set?
@@ -72,8 +74,8 @@ async fn ssh_init(
 /// The returned ssh tunnel, if any, must be kept alive for as long as the Docker connection is used
 async fn docker_init(
     app_data: &Arc<Mutex<AppData>>,
-    docker_rx: Receiver<DockerMessage>,
-    docker_tx: Sender<DockerMessage>,
+    docker_rx: Rx<DockerMessage>,
+    docker_tx: Tx<DockerMessage>,
     gui_state: &Arc<Mutex<GuiState>>,
 ) -> Option<SshTunnel> {
     let host = read_docker_host(&app_data.lock().config);
@@ -111,14 +113,14 @@ async fn docker_init(
 /// Create data for, and then spawn a tokio thread, for the input handler
 fn handler_init(
     app_data: &Arc<Mutex<AppData>>,
-    docker_sx: &Sender<DockerMessage>,
+    docker_rx: &Tx<DockerMessage>,
     gui_state: &Arc<Mutex<GuiState>>,
-    input_rx: Receiver<InputMessages>,
+    input_rx: Rx<InputMessages>,
     is_running: &Arc<AtomicBool>,
 ) {
     tokio::spawn(input_handler::InputHandler::start(
         Arc::clone(app_data),
-        docker_sx.clone(),
+        docker_rx.clone(),
         Arc::clone(gui_state),
         Arc::clone(is_running),
         input_rx,
@@ -134,12 +136,12 @@ async fn main() {
     let app_data = Arc::new(Mutex::new(AppData::new(config.clone(), &redraw)));
     let gui_state = Arc::new(Mutex::new(GuiState::new(&redraw, config.show_logs)));
     let is_running = Arc::new(AtomicBool::new(true));
-    let (docker_tx, docker_rx) = tokio::sync::mpsc::channel(32);
+    let (docker_tx, docker_rx) = crossfire::mpsc::bounded_async(32);
 
     let ssh_tunnel = docker_init(&app_data, docker_rx, docker_tx.clone(), &gui_state).await;
 
     if config.gui {
-        let (input_tx, input_rx) = tokio::sync::mpsc::channel(32);
+        let (input_tx, input_rx) = crossfire::mpsc::bounded_async(32);
         handler_init(&app_data, &docker_tx, &gui_state, input_rx, &is_running);
         Ui::start(app_data, gui_state, input_tx, is_running, redraw).await;
     } else {

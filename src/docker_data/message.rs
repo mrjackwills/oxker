@@ -11,5 +11,5 @@ pub enum DockerMessage {
     Exec(Sender<Arc<Docker>>),
     Inspect(ContainerId),
     UpdateEverything,
-    UpdateSelectedLog,
+    // UpdateSelectedLog,
 }

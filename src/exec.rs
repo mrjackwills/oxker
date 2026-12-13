@@ -1,12 +1,13 @@
 use std::{
     io::{Read, Write},
-    sync::{Arc, atomic::AtomicBool, mpsc::Sender},
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use bollard::{
     Docker,
     exec::{CreateExecOptions, ResizeExecOptions, StartExecOptions, StartExecResults},
 };
+use crossfire::spsc::Array;
 use crossterm::terminal::enable_raw_mode;
 use futures_util::StreamExt;
 use parking_lot::Mutex;
@@ -44,7 +45,7 @@ mod command {
     pub const IT: &str = "-it";
 }
 
-// STILL BROKEN
+// STILL BROKEN - is it?
 /// Currently known byte output after writing KEYBOARD_PROTO to stdout
 /// valid arm:    [91, 63, 54, 49, 59, 54, 59, 55, 59, 50, 50, 59, 50, 51, 59, 50, 52, 59, 50, 56, 59, 51, 50, 59,52, 50] => [?61;6;7;22;23;24;28;32;2
 /// valid x86:    [91, 63, 49, 59, 50, 99] => [?1;2c
@@ -90,18 +91,18 @@ pub fn tty_readable() -> bool {
 }
 
 struct AsyncTTY {
-    rx: std::sync::mpsc::Receiver<u8>,
+    rx: crossfire::AsyncRx<Array<u8>>,
 }
 
 impl AsyncTTY {
     /// Use an async timeout to read data from the file, and send to the "main" thread
-    async fn read_loop(mut f: File, tx: Sender<u8>) {
+    async fn read_loop(mut f: File, tx: crossfire::AsyncTx<Array<u8>>) {
         loop {
             let mut buf = [0];
-            if tokio::time::timeout(std::time::Duration::from_millis(10), f.read_exact(&mut buf))
+            if tokio::time::timeout(std::time::Duration::from_millis(15), f.read_exact(&mut buf))
                 .await
                 .is_ok()
-                && tx.send(buf[0]).is_err()
+                && tx.send(buf[0]).await.is_err()
             {
                 break;
             }
@@ -111,7 +112,7 @@ impl AsyncTTY {
     /// Async tty reading, spawned into its own tokio thread
     fn get(cancel_token: &CancellationToken) -> Option<Self> {
         if tty_readable() {
-            let (tx, rx) = std::sync::mpsc::channel();
+            let (tx, rx) = crossfire::spsc::bounded_async(32);
             let cancel_token = cancel_token.to_owned();
             tokio::spawn(async move {
                 if let Ok(f) = tokio::fs::File::open(TTY).await {
@@ -280,7 +281,7 @@ impl ExecMode {
                                 .ok();
                         }
 
-                        while let Ok(x) = tty.rx.recv() {
+                        while let Ok(x) = tty.rx.recv().await {
                             input.write_all(&[x]).await.ok();
                         }
                         self.internal_cleanup()?;

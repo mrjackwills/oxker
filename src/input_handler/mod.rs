@@ -14,11 +14,11 @@ use crossterm::{
 use futures_util::StreamExt;
 use parking_lot::Mutex;
 use ratatui::layout::Rect;
-use tokio::sync::mpsc::{Receiver, Sender};
 use uuid::Uuid;
 
 mod message;
 use crate::{
+    Rx, Tx,
     app_data::{AppData, DockerCommand, Header, ScrollDirection},
     app_error::AppError,
     config,
@@ -32,39 +32,37 @@ pub use message::InputMessages;
 #[derive(Debug)]
 pub struct InputHandler {
     app_data: Arc<Mutex<AppData>>,
-    docker_tx: Sender<DockerMessage>,
+    docker_tx: Tx<DockerMessage>,
     keymap: config::Keymap,
     gui_state: Arc<Mutex<GuiState>>,
     is_running: Arc<AtomicBool>,
     mouse_capture: bool,
-    rx: Receiver<InputMessages>,
 }
 
 impl InputHandler {
     /// Initialize self, and running the message handling loop
     pub async fn start(
         app_data: Arc<Mutex<AppData>>,
-        docker_tx: Sender<DockerMessage>,
+        docker_tx: Tx<DockerMessage>,
         gui_state: Arc<Mutex<GuiState>>,
         is_running: Arc<AtomicBool>,
-        rx: Receiver<InputMessages>,
+        rx: Rx<InputMessages>,
     ) {
         let keymap = app_data.lock().config.keymap.clone();
-        let mut inner = Self {
+        let mut input_handler = Self {
             app_data,
             docker_tx,
             gui_state,
             is_running,
             keymap,
-            rx,
             mouse_capture: true,
         };
-        inner.message_handler().await;
+        input_handler.message_handler(rx).await;
     }
 
     /// check for incoming messages
-    async fn message_handler(&mut self) {
-        while let Some(message) = self.rx.recv().await {
+    async fn message_handler(&mut self, rx: Rx<InputMessages>) {
+        while let Ok(message) = rx.recv().await {
             match message {
                 InputMessages::ButtonPress(key) => self.button_press(key.0, key.1).await,
                 InputMessages::MouseEvent((mouse_event, modifider)) => {
@@ -80,7 +78,7 @@ impl InputHandler {
                         && !contains(Status::SearchLogs)
                     {
                         // TODO handle state where you want to scroll log search results with the mouse wheel
-                        self.mouse_press(mouse_event, modifider).await;
+                        self.mouse_press(mouse_event, modifider);
                     }
                 }
             }
@@ -703,13 +701,13 @@ impl InputHandler {
             _ if self.keymap.scroll_up.0 == key_code
                 || self.keymap.scroll_up.1 == Some(key_code) =>
             {
-                self.scroll(modifier, &ScrollDirection::Up).await;
+                self.scroll(modifier, &ScrollDirection::Up);
             }
 
             _ if self.keymap.scroll_down.0 == key_code
                 || self.keymap.scroll_down.1 == Some(key_code) =>
             {
-                self.scroll(modifier, &ScrollDirection::Down).await;
+                self.scroll(modifier, &ScrollDirection::Down);
             }
 
             _ if self.keymap.filter_mode.0 == key_code
@@ -809,7 +807,7 @@ impl InputHandler {
     }
 
     /// Handle mouse button events
-    async fn mouse_press(&self, mouse_event: MouseEvent, modifier: KeyModifiers) {
+    fn mouse_press(&self, mouse_event: MouseEvent, modifier: KeyModifiers) {
         let status = self.gui_state.lock().get_status();
 
         if status.contains(&Status::Inspect) {
@@ -830,8 +828,8 @@ impl InputHandler {
             }
         } else {
             match mouse_event.kind {
-                MouseEventKind::ScrollUp => self.scroll(modifier, &ScrollDirection::Up).await,
-                MouseEventKind::ScrollDown => self.scroll(modifier, &ScrollDirection::Down).await,
+                MouseEventKind::ScrollUp => self.scroll(modifier, &ScrollDirection::Up),
+                MouseEventKind::ScrollDown => self.scroll(modifier, &ScrollDirection::Down),
                 // TODO left and right for log offsets
                 MouseEventKind::Down(MouseButton::Left) => {
                     let mouse_point = Rect::new(mouse_event.column, mouse_event.row, 1, 1);
@@ -852,7 +850,7 @@ impl InputHandler {
     }
 
     /// Change state to next, depending which panel is currently in focus
-    async fn scroll(&self, modifier: KeyModifiers, scroll: &ScrollDirection) {
+    fn scroll(&self, modifier: KeyModifiers, scroll: &ScrollDirection) {
         let status = self.gui_state.lock().get_status();
         if status.contains(&Status::SearchLogs) {
             self.app_data.lock().log_search_scroll(scroll);
@@ -862,10 +860,11 @@ impl InputHandler {
             match selected_panel {
                 SelectablePanel::Containers => {
                     self.app_data.lock().containers_scroll(scroll, multiplier);
-                    self.docker_tx
-                        .send(DockerMessage::UpdateSelectedLog)
-                        .await
-                        .ok();
+                    // Pointless I think
+					// self.docker_tx
+                        // .send(DockerMessage::UpdateSelectedLog)
+                        // .await
+                        // .ok();
                 }
                 SelectablePanel::Logs => {
                     self.app_data.lock().log_scroll(scroll, multiplier);

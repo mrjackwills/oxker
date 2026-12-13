@@ -28,6 +28,7 @@ anyhow = "1.0"
 bollard = "0.22"
 cansi = "2.2"
 clap = { version = "4.6", features = ["color", "derive", "unicode"] }
+crossfire = "3.1"
 crossterm = "0.29"
 directories = "6.0"
 futures = "0.3"
