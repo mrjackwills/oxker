@@ -1,0 +1,18 @@
+FROM alpine:latest
+
+# Print 25000 lines at startup, then print 1 lines every second
+CMD ["sh", "-c", "\
+  i=0; \
+  while [ $i -lt 25000 ]; do \
+    i=$((i+1)); \
+    echo \"log-line $i\"; \
+  done; \
+  while :; do \
+    n=0; \
+    while [ $n -lt 1 ]; do \
+      n=$((n+1)); \
+      i=$((i+1)); \
+      echo \"log-line $i\"; \
+    done; \
+    sleep 1; \
+  done"]

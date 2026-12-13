@@ -127,6 +127,7 @@ In application controls, these, amongst many other settings, can be customized w
 | ```( f )``` | Force clear the screen & redraw the gui.|
 | ```( h )``` | Toggle help menu.|
 | ```( m )``` | Toggle mouse capture - if disabled, text on screen can be selected.|
+| ```( r )``` | Toggle visibility of stopped containers - exited, dead, and created.|
 | ```( q )``` | Quit.|
 | ```( s )``` | Save logs to `$HOME/[container_name]_[timestamp].log`, or the directory set by `--save-dir`.|
 | ```( esc )``` | Close dialog.|
@@ -135,15 +136,17 @@ Available command line arguments
 
 | argument|result|
 |--|--|
-|```-d [number > 0]```| Set the minimum update interval for docker information in milliseconds. Defaults to 1000 (1 second).|
-|```-r```| Show raw logs. By default, removes ANSI formatting (conflicts with `-c`).|
 |```-c```| Attempt to color the logs (conflicts with `-r`).|
+|```-r```| Show raw logs. By default, removes ANSI formatting (conflicts with `-c`).|
 |```-t```| Remove timestamps from each log entry.|
-|```-s```| If running via Docker, will display the oxker container.|
 |```-g```| No TUI, essentially a debugging mode with limited functionality, for now.|
+|```-s```| If running via Docker, will display the oxker container.|
+|```-d [number]```| Set the minimum update interval for docker information in milliseconds. Values less than 1000 are ignored. Defaults to 1000 (1 second).|
+|```-l [number]```| Set the maximum number of log lines initially stored & displayed for each container. Defaults to 25000. Warning - 0 is unlimited. |
 |```--config-file [string]```| Location of a `config.toml`/`config.json`/`config.jsonc`. By default will check the users local config directory.|
-|```--host [string]```| Connect to Docker with a custom hostname. Defaults to `/var/run/docker.sock`. Will use `$DOCKER_HOST` environment variable if set.|
+|```--host [string]```| Connect to Docker with a custom hostname. Defaults to `/var/run/docker.sock`. Will use `$DOCKER_HOST` environment variable if set. Remote hosts can be reached over ssh with `ssh://[user@]host[:port][/remote/socket]`, see [SSH](#ssh).|
 |```--no-stderr```| Do not include stderr output in logs.|
+|```--read-only``` / ```--ro``` | Run in read only mode, command panel is hidden. Containers are still able to be `exec`'ed into|
 |```--save-dir [string]```| Save exported logs into a custom directory. Defaults to `$HOME`.|
 |```--timezone [string]```| Display the Docker logs timestamps in a given [timezone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). Defaults to `Etc/UTC`.|
 |```--use-cli```| Use the Docker application when exec-ing into a container, instead of the Docker API.|
@@ -168,6 +171,19 @@ If running an `oxker` container, the default config location will be `/` rather 
 ```shell
 docker run --rm -it -v /var/run/docker.sock:/var/run/docker.sock:ro -v /some_location/config.toml:/config.toml:ro ghcr.io/mrjackwills/oxker
 ```
+
+### SSH
+
+`oxker` can manage containers on a remote machine over ssh, using the system `ssh` binary, so any alias, key, agent, or `ProxyJump` from `~/.ssh/config` will be used.
+
+```shell
+oxker --host ssh://my-server
+oxker --host ssh://user@10.0.0.5:2222
+# rootless podman, or a non-default remote socket
+oxker --host ssh://user@my-server/run/user/1000/podman/podman.sock
+```
+
+A single ssh connection forwards the remote Docker socket (default `/var/run/docker.sock`) to a private local socket, so the remote user needs access to that socket, and the ssh server must allow forwarding (`AllowStreamLocalForwarding`, enabled by default in OpenSSH).
 
 ## Build step
 

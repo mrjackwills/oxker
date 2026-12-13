@@ -507,7 +507,7 @@ impl PopupDelete {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct AppColors {
     pub borders: Borders,
     pub chart_cpu: ChartCpu,

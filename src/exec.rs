@@ -1,12 +1,13 @@
 use std::{
     io::{Read, Write},
-    sync::{Arc, atomic::AtomicBool, mpsc::Sender},
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use bollard::{
     Docker,
     exec::{CreateExecOptions, ResizeExecOptions, StartExecOptions, StartExecResults},
 };
+use crossfire::spsc::Array;
 use crossterm::terminal::enable_raw_mode;
 use futures_util::StreamExt;
 use parking_lot::Mutex;
@@ -29,7 +30,7 @@ const TTY: &str = "/dev/tty";
 const OCI_ERROR: &str = "OCI runtime exec failed";
 
 /// Set the cursor position on the screen to (0,0)
-const CURSOR_POS: &str = "\x1B[J\x1B[H";
+const CURSOR_POS: &str = "\x1B[H";
 
 /// This needs to be written to stdout when exiting the exec mode, else the input handler thread gets confused,
 /// see https://sw.kovidgoyal.net/kitty/keyboard-protocol/#progressive-enhancement
@@ -38,12 +39,13 @@ const KEYBOARD_PROTO: &str = "\x1B[?u\x1B[c";
 mod command {
     pub const PWD: &str = "pwd";
     pub const DOCKER: &str = "docker";
+    pub const HOST: &str = "-H";
     pub const EXEC: &str = "exec";
     pub const SH: &str = "sh";
     pub const IT: &str = "-it";
 }
 
-// STILL BROKEN
+// STILL BROKEN - is it?
 /// Currently known byte output after writing KEYBOARD_PROTO to stdout
 /// valid arm:    [91, 63, 54, 49, 59, 54, 59, 55, 59, 50, 50, 59, 50, 51, 59, 50, 52, 59, 50, 56, 59, 51, 50, 59,52, 50] => [?61;6;7;22;23;24;28;32;2
 /// valid x86:    [91, 63, 49, 59, 50, 99] => [?1;2c
@@ -89,18 +91,18 @@ pub fn tty_readable() -> bool {
 }
 
 struct AsyncTTY {
-    rx: std::sync::mpsc::Receiver<u8>,
+    rx: crossfire::AsyncRx<Array<u8>>,
 }
 
 impl AsyncTTY {
     /// Use an async timeout to read data from the file, and send to the "main" thread
-    async fn read_loop(mut f: File, tx: Sender<u8>) {
+    async fn read_loop(mut f: File, tx: crossfire::AsyncTx<Array<u8>>) {
         loop {
             let mut buf = [0];
-            if tokio::time::timeout(std::time::Duration::from_millis(10), f.read_exact(&mut buf))
+            if tokio::time::timeout(std::time::Duration::from_millis(15), f.read_exact(&mut buf))
                 .await
                 .is_ok()
-                && tx.send(buf[0]).is_err()
+                && tx.send(buf[0]).await.is_err()
             {
                 break;
             }
@@ -110,7 +112,7 @@ impl AsyncTTY {
     /// Async tty reading, spawned into its own tokio thread
     fn get(cancel_token: &CancellationToken) -> Option<Self> {
         if tty_readable() {
-            let (tx, rx) = std::sync::mpsc::channel();
+            let (tx, rx) = crossfire::spsc::bounded_async(32);
             let cancel_token = cancel_token.to_owned();
             tokio::spawn(async move {
                 if let Ok(f) = tokio::fs::File::open(TTY).await {
@@ -131,11 +133,20 @@ impl AsyncTTY {
 pub enum ExecMode {
     // use Bollard Rust library
     Internal((Arc<ContainerId>, Arc<Docker>)),
-    // use the external `docker-cli`
-    External(Arc<ContainerId>),
+    // use the external `docker-cli`, with an optional `-H` host
+    External((Arc<ContainerId>, Option<String>)),
 }
 
 impl ExecMode {
+    /// Create a docker cli command, targeting the given host if set
+    fn docker_cli(host: Option<&str>) -> std::process::Command {
+        let mut cmd = std::process::Command::new(command::DOCKER);
+        if let Some(host) = host {
+            cmd.args([command::HOST, host]);
+        }
+        cmd
+    }
+
     /// Test if we can exec into the selected container, first via the Internal methods, then by the External
     /// If the container is oxker, it will always return None
     pub async fn new(app_data: &Arc<Mutex<AppData>>, docker: &Arc<Docker>) -> Option<Self> {
@@ -175,23 +186,24 @@ impl ExecMode {
                 return Some(Self::Internal((Arc::new(id), Arc::clone(docker))));
             }
 
-            if let Ok(output) = std::process::Command::new(command::DOCKER)
+            let cli_host = app_data.lock().docker_cli_host.clone();
+            if let Ok(output) = Self::docker_cli(cli_host.as_deref())
                 .args([command::EXEC, id.get(), command::PWD])
                 .output()
                 && let Ok(output) = String::from_utf8(output.stdout)
                 && !output.starts_with(OCI_ERROR)
             {
-                return Some(Self::External(Arc::new(id)));
+                return Some(Self::External((Arc::new(id), cli_host)));
             }
         }
         None
     }
 
     /// exec into the container using the external docker cli, the result it just piped into oxker
-    fn exec_external(id: &ContainerId) {
+    fn exec_external(id: &ContainerId, host: Option<&str>) {
         let mut stdout = std::io::stdout();
         stdout.write_all(CURSOR_POS.as_bytes()).ok();
-        if let Ok(mut child) = std::process::Command::new(command::DOCKER)
+        if let Ok(mut child) = Self::docker_cli(host)
             .args([command::EXEC, command::IT, id.get(), command::SH])
             .stdin(std::process::Stdio::inherit())
             .stdout(std::process::Stdio::inherit())
@@ -269,7 +281,7 @@ impl ExecMode {
                                 .ok();
                         }
 
-                        while let Ok(x) = tty.rx.recv() {
+                        while let Ok(x) = tty.rx.recv().await {
                             input.write_all(&[x]).await.ok();
                         }
                         self.internal_cleanup()?;
@@ -286,7 +298,7 @@ impl ExecMode {
     /// This is the fix for key pressed not being handled correctly on quit
     /// It writes a special message to the stdout, and then listens out for a valid response
     /// afterwhich it's assumes that we're completely done with TTY
-    // TODO eventually use async channels here!
+    // TODO eventually use async channels here! - explain
     fn internal_cleanup(&self) -> Result<(), AppError> {
         match self {
             Self::External(_) => Ok(()),
@@ -345,8 +357,8 @@ impl ExecMode {
 
     pub async fn run(&self, tty_size: Option<Size>) -> Result<(), AppError> {
         match self {
-            Self::External(id) => {
-                Self::exec_external(id);
+            Self::External((id, host)) => {
+                Self::exec_external(id, host.as_deref());
                 Ok(())
             }
 

@@ -6,14 +6,23 @@
 # Docker update interval in ms, minimum effectively 1000
 docker_interval = 1000
 
+# Maximum number of log lines initially stored & displayed for each container. Warning - 0 is unlimited
+log_length = 25000
+
 # Attempt to colorize the logs, conflicts with "raw"
 color_logs = false
 
 # Show raw logs, default is to remove ansi formatting, conflicts with "color"
 raw_logs = false
 
+# Read only mode, when true command panel will be hidden, and containers can't be modified
+read_only = false
+
 # Show self (the oxker container) when running as a docker container
 show_self = false
+
+# Show stopped containers (exited, dead, created) - this can be changed during operation with the toggle_show_stopped key
+show_stopped = true
 
 # Show std_err in logs
 show_std_err = true
@@ -21,16 +30,17 @@ show_std_err = true
 # Show a timestamp for every log entry
 show_timestamp = true
 
-# Don't draw gui - for debugging - mostly pointless
+# When false, won't draw gui - for debugging - mostly pointless
 gui = true
 
 # Docker host location. Will take priority over a DOCKER_HOST env.
+# Use "ssh://[user@]host[:port][/remote/socket]" to connect to a remote Docker daemon over ssh.
 # host = "/var/run/docker.sock"
 
 # Display the container logs timestamp with a given timezone, if timezone is unknown, defaults to UTC
 timezone = "Etc/UTC"
 
-# Display the timestamp in a custom format, if given option is invalid, it will default to %Y-%m-%dT%H:%M:%S.%8f -> 2025-02-18T12:34:56.012345678Z
+# Display the timestamp in a custom format, if given option is invalid, it will default to %Y-%m-%dT%H:%M:%S.%8f -> 2025-02-18T12:34:56.01234567
 # *Should* accept any valid strftime string up to 32 chars, see https://strftime.org/
 timestamp_format = "%Y-%m-%dT%H:%M:%S.%8f"
 
@@ -117,9 +127,11 @@ sort_reset = ["0"]
 toggle_help = ["h"]
 # Toggle mouse capture
 toggle_mouse_capture = ["m"]
+# Toggle visibility of stopped containers
+toggle_show_stopped = ["r"]
 # Reduce the height of the logs list section
 log_section_height_decrease = ["-"]
-log_section_height_increase = ["+"]
+log_section_height_increase = ["="]
 # Toggle visibility of the log section
 log_section_toggle = ["\\"]
 # Toggle to inspect container screen

@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -78,8 +75,6 @@ fn generate_lower_title(length: usize, width: usize, offset: ScrollOffset) -> St
 
 /// Generate the Lines, remove lines & chars based on the offset and viewport
 fn gen_lines<'a>(data_as_str: &'a str, offset: &ScrollOffset, rect: &Rect) -> Vec<Line<'a>> {
-    // let first_line_index = offset.y.max(0);
-    // let first_char_index = offset.x.max(0);
     let first_line_index = offset.y;
     let first_char_index = offset.x;
     let last_char_index = usize::from(rect.width.saturating_sub(2));
@@ -104,13 +99,13 @@ fn gen_lines<'a>(data_as_str: &'a str, offset: &ScrollOffset, rect: &Rect) -> Ve
 /// Draw the InspectContainer widget to the entire screen
 pub fn draw(
     f: &mut Frame,
-    colors: AppColors,
-    data: InspectData,
-    gui_state: &Arc<Mutex<GuiState>>,
+    colors: &AppColors,
+    data: &InspectData,
+    gui_state: &mut GuiState,
     keymap: &Keymap,
 ) {
     let rect = f.area();
-    let offset = gui_state.lock().get_inspect_offset();
+    let offset = gui_state.get_inspect_offset();
     // +2 to account for the border
     let height = data
         .height
@@ -120,16 +115,16 @@ pub fn draw(
         .width
         .saturating_sub(usize::from(rect.width))
         .saturating_add(2);
-    let upper_title = generate_upper_title(&data, keymap);
+    let upper_title = generate_upper_title(data, keymap);
     let lower_title = generate_lower_title(height, width, offset);
 
-    gui_state.lock().set_inspect_offset_max(ScrollOffset {
+    gui_state.set_inspect_offset_max(ScrollOffset {
         x: width,
         y: height,
     });
 
     let paragraph = Paragraph::new(gen_lines(&data.as_string, &offset, &rect))
-        .block(title_block(&upper_title, &lower_title, &colors))
+        .block(title_block(&upper_title, &lower_title, colors))
         .gray()
         .left_aligned()
         .wrap(Wrap { trim: false });
@@ -159,6 +154,15 @@ mod tests {
         LazyLock::new(|| InspectData::from(gen_container_inspect_response()));
 
     #[test]
+    /// The fixture must give the same text on every run, or the snapshots fail at random
+    fn test_draw_blocks_inspect_data() {
+        let first = InspectData::from(gen_container_inspect_response());
+        let second = InspectData::from(gen_container_inspect_response());
+
+        assert_eq!(first.as_string, second.as_string);
+    }
+
+    #[test]
     /// Test a inspect container with default settings, keymap, and position
     fn test_draw_blocks_inspect_default_valid() {
         let mut setup = test_setup(100, 50, true, true);
@@ -167,9 +171,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -205,9 +209,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    colors,
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &colors,
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -245,9 +249,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -286,9 +290,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -326,9 +330,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -367,9 +371,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -410,9 +414,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                 );
             })
@@ -447,9 +451,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -467,9 +471,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -503,9 +507,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -524,9 +528,9 @@ mod tests {
             .draw(|f| {
                 super::draw(
                     f,
-                    AppColors::new(),
-                    INSPECT_DATA.clone(),
-                    &setup.gui_state,
+                    &AppColors::new(),
+                    &INSPECT_DATA,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                 );
             })
@@ -584,6 +588,7 @@ mod tests {
     app_armor_profile: Some("".to_owned()),
     exec_ids: None,
     host_config: Some(HostConfig {
+        umask: None,
         cpu_shares: Some(0),
         memory: Some(1073741824),
         cgroup_parent: Some("".to_owned()),
@@ -620,7 +625,7 @@ mod tests {
             typ: Some("json-file".to_owned()),
             config: Some(HashMap::new()),
         }),
-        network_mode: Some("oxker-examaple-net".to_owned()),
+        network_mode: Some("oxker-example-net".to_owned()),
         port_bindings: Some(HashMap::new()),
         restart_policy: Some(RestartPolicy {
             name: Some(RestartPolicyNameEnum::ALWAYS),
@@ -681,13 +686,10 @@ mod tests {
     }),
     graph_driver: Some(DriverData {
         name: "overlay2".to_owned(),
-        data: HashMap::from([
-            ("LowerDir".to_owned(), "/var/lib/docker/overlay2/b8dae7c82251b8dadc084dbcaceec47b3d48a5ba9d055a59934a8b88d18569ea-init/diff:/var/lib/docker/overlay2/51b93846f7ba3e00cb1ed86564e3e1d7c30df2bb1cd5a8469d54625f1e5a2eca/diff:/var/lib/docker/overlay2/c1364ead843d3af87ce286013b6301329d3089422b22b001e156e45d29b5b4dd/diff:/var/lib/docker/overlay2/0e6dc322cad77b1db3906a3a4e5e6d6b80fbffd138437e550d8849fcf4f4c1f2/diff:/var/lib/docker/overlay2/cc0f967a7471cf06e0c9ad3d474650c668a4cf0c02efe20e9c250c436f93033b/diff:/var/lib/docker/overlay2/5c59e0919969987c96a5d0e0a512a0a1a0f67ea747596af9a9c14a9566198d91/diff:/var/lib/docker/overlay2/d7709b7685c9704e1e392c515b6155517270541f6ccde426ef784403e1681fca/diff:/var/lib/docker/overlay2/c891528563fff91bffaf07416e77bcd3bdebb03e5d32ed0e3d4ee1ec5e80e880/diff:/var/lib/docker/overlay2/2b25c179a432c35cc599a082cd709c8c9a1523f8d1959f72fda21fc76e50ad00/diff:/var/lib/docker/overlay2/3b409d2f7a2455578148892302823a7f03c7c36482d08bb68fd6c1aeeec05f05/diff:/var/lib/docker/overlay2/55dbb2fab0ae8bb3bfe8183093cdd576686f7333e2b2c41e6e4178a7b6407554/diff".to_owned()),
-            ("MergedDir".to_owned(), "/var/lib/docker/overlay2/b8dae7c82251b8dadc084dbcaceec47b3d48a5ba9d055a59934a8b88d18569ea/merged".to_owned()),
-            ("WorkDir".to_owned(), "/var/lib/docker/overlay2/b8dae7c82251b8dadc084dbcaceec47b3d48a5ba9d055a59934a8b88d18569ea/work".to_owned()),
-            ("ID".to_owned(), "0bdea64212f9c75eb4a1184dd406c2c79a986a7a889a23c85358456cc1bb60c7".to_owned()),
-            ("UpperDir".to_owned(), "/var/lib/docker/overlay2/b8dae7c82251b8dadc084dbcaceec47b3d48a5ba9d055a59934a8b88d18569ea/diff".to_owned()),
-        ]),
+        data: HashMap::from([(
+            "LowerDir".to_owned(),
+            "/var/lib/docker/overlay2/b8dae7c82251b8dadc084dbcaceec47b3d48a5ba9d055a59934a8b88d18569ea-init/diff:/var/lib/docker/overlay2/51b93846f7ba3e00cb1ed86564e3e1d7c30df2bb1cd5a8469d54625f1e5a2eca/diff:/var/lib/docker/overlay2/c1364ead843d3af87ce286013b6301329d3089422b22b001e156e45d29b5b4dd/diff:/var/lib/docker/overlay2/0e6dc322cad77b1db3906a3a4e5e6d6b80fbffd138437e550d8849fcf4f4c1f2/diff:/var/lib/docker/overlay2/cc0f967a7471cf06e0c9ad3d474650c668a4cf0c02efe20e9c250c436f93033b/diff:/var/lib/docker/overlay2/5c59e0919969987c96a5d0e0a512a0a1a0f67ea747596af9a9c14a9566198d91/diff:/var/lib/docker/overlay2/d7709b7685c9704e1e392c515b6155517270541f6ccde426ef784403e1681fca/diff:/var/lib/docker/overlay2/c891528563fff91bffaf07416e77bcd3bdebb03e5d32ed0e3d4ee1ec5e80e880/diff:/var/lib/docker/overlay2/2b25c179a432c35cc599a082cd709c8c9a1523f8d1959f72fda21fc76e50ad00/diff:/var/lib/docker/overlay2/3b409d2f7a2455578148892302823a7f03c7c36482d08bb68fd6c1aeeec05f05/diff:/var/lib/docker/overlay2/55dbb2fab0ae8bb3bfe8183093cdd576686f7333e2b2c41e6e4178a7b6407554/diff".to_owned(),
+        )]),
     }),
     storage: None,
     size_rw: None,
@@ -733,18 +735,10 @@ mod tests {
         entrypoint: Some(vec!["docker-entrypoint.sh".to_owned()]),
         network_disabled: None,
         on_build: None,
-        labels: Some(HashMap::from([
-            ("com.docker.compose.oneoff".to_owned(), "False".to_owned()),
-            ("com.docker.compose.project.config_files".to_owned(), "/workspaces/oxker/docker/docker-compose.yml".to_owned()),
-            ("com.docker.compose.image".to_owned(), "sha256:aa3668fcbcb5ded731b7d5c27065a4edf545debb7f27bf514c709b1b4e032352".to_owned()),
-            ("com.docker.compose.project.working_dir".to_owned(), "/workspaces/oxker/docker".to_owned()),
-            ("com.docker.compose.service".to_owned(), "postgres".to_owned()),
-            ("com.docker.compose.config-hash".to_owned(), "e06d69ffb3f9b69dd51b356b60c2297df57caf0da16792ccafaabffdb920e443".to_owned()),
-            ("com.docker.compose.depends_on".to_owned(), "".to_owned()),
-            ("com.docker.compose.container-number".to_owned(), "1".to_owned()),
-            ("com.docker.compose.version".to_owned(), "2.40.3".to_owned()),
-            ("com.docker.compose.project".to_owned(), "docker".to_owned()),
-        ])),
+        labels: Some(HashMap::from([(
+            "com.docker.compose.project".to_owned(),
+            "docker".to_owned(),
+        )])),
         stop_signal: Some("SIGINT".to_owned()),
         stop_timeout: None,
         shell: None,
@@ -754,7 +748,7 @@ mod tests {
         sandbox_key: Some("/var/run/docker/netns/dab64a66594d".to_owned()),
         ports: Some(HashMap::from([("5432/tcp".to_owned(), None)])),
         networks: Some(HashMap::from([(
-            "oxker-examaple-net".to_owned(),
+            "oxker-example-net".to_owned(),
             EndpointSettings {
                 ipam_config: None,
                 links: None,

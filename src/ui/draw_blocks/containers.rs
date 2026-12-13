@@ -1,7 +1,4 @@
-use std::sync::Arc;
-
 use super::MARGIN;
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},
@@ -19,7 +16,7 @@ use crate::{
 use super::{CIRCLE, generate_block};
 
 /// Format the container data to display nicely on the screen
-fn format_containers<'a>(colors: AppColors, i: &ContainerItem, widths: &Columns) -> Line<'a> {
+fn format_containers<'a>(colors: &AppColors, i: &ContainerItem, widths: &Columns) -> Line<'a> {
     let state_style = Style::default().fg(i.state.get_color(colors));
 
     Line::from(vec![
@@ -102,18 +99,26 @@ fn format_containers<'a>(colors: AppColors, i: &ContainerItem, widths: &Columns)
 
 /// Draw the containers panel
 pub fn draw(
-    app_data: &Arc<Mutex<AppData>>,
+    app_data: &mut AppData,
     area: Rect,
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
     fd: &FrameData,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
 ) {
-    let block = generate_block(area, colors, fd, gui_state, SelectablePanel::Containers)
-        .bg(colors.containers.background);
+    let title = app_data.get_container_title();
+    let block = generate_block(
+        area,
+        colors,
+        fd,
+        gui_state,
+        SelectablePanel::Containers,
+        &title,
+        None,
+    )
+    .bg(colors.containers.background);
 
     let items = app_data
-        .lock()
         .get_container_items()
         .iter()
         .map(|i| ListItem::new(format_containers(colors, i, &fd.columns)))
@@ -122,7 +127,7 @@ pub fn draw(
     if items.is_empty() {
         let text = if fd.filter_term.is_some() {
             "no containers match filter"
-        } else if fd.is_loading {
+        } else if gui_state.is_loading() {
             &format!("loading {}", fd.loading_icon)
         } else {
             "no containers running"
@@ -137,7 +142,7 @@ pub fn draw(
             .block(block)
             .highlight_style(Style::default().add_modifier(Modifier::BOLD))
             .highlight_symbol(CIRCLE);
-        f.render_stateful_widget(items, area, app_data.lock().get_container_state());
+        f.render_stateful_widget(items, area, app_data.get_container_state());
     }
 }
 
@@ -165,10 +170,11 @@ mod tests {
         let mut setup = test_setup(40, 6, true, true);
         setup.app_data.lock().containers = StatefulList::new(vec![]);
 
+        let (has_containers, read_only) = setup.app_data.lock().get_containers_read_only();
         setup
             .gui_state
             .lock()
-            .selectable_panel_next(&setup.app_data);
+            .selectable_panel_next(has_containers, read_only);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
         let colors = setup.app_data.lock().config.app_colors;
 
@@ -176,12 +182,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -195,22 +201,23 @@ mod tests {
             }
         }
 
+        let (has_containers, read_only) = setup.app_data.lock().get_containers_read_only();
         setup
             .gui_state
             .lock()
-            .selectable_panel_previous(&setup.app_data);
+            .selectable_panel_previous(has_containers, read_only);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
 
         setup
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -235,12 +242,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &setup.fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -269,21 +276,22 @@ mod tests {
         }
 
         // Change selected panel, border is now no longer blue
+        let (has_containers, read_only) = setup.app_data.lock().get_containers_read_only();
         setup
             .gui_state
             .lock()
-            .selectable_panel_next(&setup.app_data);
+            .selectable_panel_next(has_containers, read_only);
         let fd = FrameData::from((&setup.app_data, &setup.gui_state));
         setup
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -309,12 +317,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -367,12 +375,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -428,12 +436,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -454,12 +462,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -481,12 +489,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -507,12 +515,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -534,12 +542,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -597,12 +605,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -655,12 +663,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -688,12 +696,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -747,12 +755,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -783,12 +791,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -818,12 +826,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -852,12 +860,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -888,12 +896,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -923,12 +931,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -958,12 +966,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -994,12 +1002,12 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    &setup.app_data,
+                    &mut setup.app_data.lock(),
                     setup.area,
-                    colors,
+                    &colors,
                     f,
                     &fd,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                 );
             })
             .unwrap();
@@ -1013,5 +1021,159 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    /// show_hidden = false, but no stopped containers
+    fn test_draw_blocks_containers_stopped_hidden_none_stopped() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().config.show_stopped = false;
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &mut setup.app_data.lock(),
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// show_hidden = false, has stopped containers, so "stopped hidden" is visible
+    fn test_draw_blocks_containers_stopped_hidden_visible() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().containers.items[0].state = State::Exited;
+        setup.app_data.lock().toggle_show_stopped();
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &mut setup.app_data.lock(),
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// "hidden stopped" isn't visible when no containers running
+    fn test_draw_blocks_containers_stopped_hidden_hidden() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup.app_data.lock().containers.items = vec![];
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &mut setup.app_data.lock(),
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// "read only" visible when in read only mode
+    fn test_draw_blocks_containers_read_only() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().config.read_only = true;
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &mut setup.app_data.lock(),
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// "read only" isn't visible when no containers running
+    fn test_draw_blocks_containers_read_only_no_containers() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().config.read_only = true;
+        setup.app_data.lock().containers.items = vec![];
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &mut setup.app_data.lock(),
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// "hidden stopped" & "read only" visible when appropriate
+    fn test_draw_blocks_containers_stopped_hidden_read_only() {
+        let mut setup = test_setup(130, 6, true, true);
+
+        setup.app_data.lock().config.read_only = true;
+        setup.app_data.lock().containers.items[0].state = State::Exited;
+        setup.app_data.lock().toggle_show_stopped();
+        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+
+        setup
+            .terminal
+            .draw(|f| {
+                super::draw(
+                    &mut setup.app_data.lock(),
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
     }
 }

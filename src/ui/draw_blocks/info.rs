@@ -1,6 +1,5 @@
-use std::{sync::Arc, time::Instant};
+use std::time::Instant;
 
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::Alignment,
@@ -18,9 +17,9 @@ use super::{max_line_width, popup};
 /// Draw info box in one of the 9 BoxLocations
 // TODO is this broken - I don't think so
 pub fn draw(
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
     instant: &Instant,
     msg: String,
 ) {
@@ -34,8 +33,8 @@ pub fn draw(
         )
         .borders(Borders::NONE);
 
-    let max_line_width = max_line_width(&msg) + 8;
-    let lines = msg.lines().count() + 2;
+    let max_line_width = max_line_width(&msg).saturating_add(8);
+    let lines = msg.lines().count().saturating_add(2);
 
     let paragraph = Paragraph::new(msg)
         .block(block)
@@ -50,7 +49,7 @@ pub fn draw(
     f.render_widget(Clear, area);
     f.render_widget(paragraph, area);
     if instant.elapsed().as_millis() > 4000 {
-        gui_state.lock().reset_info_box();
+        gui_state.reset_info_box();
     }
 }
 
@@ -76,9 +75,9 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    colors,
+                    &colors,
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &std::time::Instant::now(),
                     "test".to_owned(),
                 );
@@ -112,9 +111,9 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    colors,
+                    &colors,
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &std::time::Instant::now(),
                     "test".to_owned(),
                 );

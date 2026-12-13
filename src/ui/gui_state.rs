@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    app_data::{AppData, ContainerId, Header, ScrollDirection},
+    app_data::{ContainerId, Header, ScrollDirection},
     exec::ExecMode,
 };
 
@@ -226,11 +226,17 @@ impl GuiState {
         }
     }
     /// Increase the height of the log panel, then rerender
+    /// Show the log panel again, at the smallest height, if it is hidden
     pub fn log_height_increase(&mut self) {
-        if self.show_logs && self.log_height <= 75 {
-            self.log_height = self.log_height.saturating_add(5);
-            self.rerender.update_draw();
+        if self.show_logs {
+            if self.log_height <= 75 {
+                self.log_height = self.log_height.saturating_add(5);
+            }
+        } else {
+            self.show_logs = true;
+            self.log_height = 5;
         }
+        self.rerender.update_draw();
     }
 
     /// Reduce the height of the logs panel, then rerender
@@ -339,37 +345,35 @@ impl GuiState {
     }
 
     /// Check if a given Rect (a clicked area of 1x1), interacts with any known panels
+    /// Panels do not overlap, so the result does not depend on the map order
     pub fn check_panel_intersect(&mut self, rect: Rect) {
-        if let Some(data) = self
+        if let Some(panel) = self
             .intersect_panel
             .iter()
-            .filter(|i| i.1.intersects(rect))
-            .collect::<Vec<_>>()
-            .first()
+            .find(|(_, area)| area.intersects(rect))
+            .map(|(panel, _)| *panel)
         {
-            self.selected_panel = *data.0;
+            self.selected_panel = panel;
             self.rerender.update_draw();
         }
     }
 
     /// Check if a given Rect (a clicked area of 1x1), interacts with any known delete button
+    /// Buttons do not overlap, so the result does not depend on the map order
     pub fn get_intersect_button(&self, rect: Rect) -> Option<DeleteButton> {
         self.intersect_delete
             .iter()
-            .filter(|i| i.1.intersects(rect))
-            .collect::<Vec<_>>()
-            .first()
-            .map(|data| *data.0)
+            .find(|(_, area)| area.intersects(rect))
+            .map(|(button, _)| *button)
     }
 
     /// Check if a given Rect (a clicked area of 1x1), interacts with any known panels
+    /// Headers do not overlap, so the result does not depend on the map order
     pub fn get_intersect_header(&self, rect: Rect) -> Option<Header> {
         self.intersect_heading
             .iter()
-            .filter(|i| i.1.intersects(rect))
-            .collect::<Vec<_>>()
-            .first()
-            .map(|data| *data.0)
+            .find(|(_, area)| area.intersects(rect))
+            .map(|(header, _)| *header)
     }
 
     /// Check if a the "show/hide help" section has been clicked
@@ -467,37 +471,57 @@ impl GuiState {
         }
     }
 
-    pub fn set_logs_panel_selected(&mut self, app_data: &Arc<Mutex<AppData>>) {
-        self.selected_panel = SelectablePanel::Logs;
-        if (app_data.lock().get_container_len() == 0
-            && self.get_selected_panel() == SelectablePanel::Commands)
-            || (self.log_height == 0 && self.get_selected_panel() == SelectablePanel::Logs)
-        {
-            self.selected_panel = self.selected_panel.next();
-        }
+    /// Select the logs panel, unless it has no height
+    pub fn set_logs_panel_selected(&mut self) {
+        self.selected_panel = if self.log_height == 0 {
+            SelectablePanel::Containers
+        } else {
+            SelectablePanel::Logs
+        };
         self.rerender.update_draw();
     }
+    // TODO test this
+
     /// Change to next selectable panel
-    pub fn selectable_panel_next(&mut self, app_data: &Arc<Mutex<AppData>>) {
-        self.selected_panel = self.selected_panel.next();
-        if (app_data.lock().get_container_len() == 0
-            && self.get_selected_panel() == SelectablePanel::Commands)
-            || (self.log_height == 0 && self.get_selected_panel() == SelectablePanel::Logs)
-        {
+    /// Skip the commands panel when read-only mode is active or no containers exist
+    /// Skip the logs panel when it has no height
+    /// The caller must supply the two values from app_data, so that this method
+    /// locks only gui_state, and cannot deadlock against a task that locks app_data first
+    pub fn selectable_panel_next(&mut self, has_containers: bool, read_only: bool) {
+        for _ in 0..=2 {
             self.selected_panel = self.selected_panel.next();
+            let is_visible = match self.selected_panel {
+                SelectablePanel::Containers => true,
+                SelectablePanel::Commands => has_containers && !read_only,
+                SelectablePanel::Logs => self.log_height > 0,
+            };
+            if is_visible {
+                break;
+            }
         }
+
         self.rerender.update_draw();
     }
 
+    // TODO test this
     /// Change to previous selectable panel
-    pub fn selectable_panel_previous(&mut self, app_data: &Arc<Mutex<AppData>>) {
-        self.selected_panel = self.selected_panel.prev();
-        if (app_data.lock().get_container_len() == 0
-            && self.get_selected_panel() == SelectablePanel::Commands)
-            || (self.log_height == 0 && self.get_selected_panel() == SelectablePanel::Logs)
-        {
+    /// Skip the commands panel when read-only mode is active or no containers exist
+    /// Skip the logs panel when it has no height
+    /// The caller must supply the two values from app_data, so that this method
+    /// locks only gui_state, and cannot deadlock against a task that locks app_data first
+    pub fn selectable_panel_previous(&mut self, has_containers: bool, read_only: bool) {
+        for _ in 0..=2 {
             self.selected_panel = self.selected_panel.prev();
+            let is_visible = match self.selected_panel {
+                SelectablePanel::Containers => true,
+                SelectablePanel::Commands => has_containers && !read_only,
+                SelectablePanel::Logs => self.log_height > 0,
+            };
+            if is_visible {
+                break;
+            }
         }
+
         self.rerender.update_draw();
     }
 
@@ -506,7 +530,7 @@ impl GuiState {
         if self.loading_index == FRAMES_LEN {
             self.loading_index = 0;
         } else {
-            self.loading_index += 1;
+            self.loading_index = self.loading_index.saturating_add(1);
         }
         self.loading_set.insert(uuid);
         self.rerender.update_draw();
@@ -570,5 +594,105 @@ impl GuiState {
     pub fn reset_info_box(&mut self) {
         self.info_box_text = None;
         self.rerender.update_draw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gui_state() -> GuiState {
+        GuiState::new(&Arc::new(Rerender::new()), true)
+    }
+
+    #[test]
+    fn test_log_height_increase_while_visible() {
+        let mut gui_state = gui_state();
+        gui_state.log_height_decrease();
+        assert_eq!(gui_state.get_log_height(), 70);
+        gui_state.log_height_increase();
+        assert_eq!(gui_state.get_log_height(), 75);
+        assert!(gui_state.get_show_logs());
+    }
+
+    #[test]
+    fn test_log_height_increase_reopens_hidden_logs() {
+        let mut gui_state = gui_state();
+        // select the logs panel, so that reducing the height to zero hides the logs
+        gui_state.update_region_map(Region::Panel(SelectablePanel::Logs), Rect::new(0, 0, 2, 2));
+        gui_state.check_panel_intersect(Rect::new(0, 0, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Logs);
+        for _ in 0..20 {
+            gui_state.log_height_decrease();
+        }
+        assert_eq!(gui_state.get_log_height(), 0);
+        assert!(!gui_state.get_show_logs());
+
+        gui_state.log_height_increase();
+        assert_eq!(gui_state.get_log_height(), 5);
+        assert!(gui_state.get_show_logs());
+    }
+
+    #[test]
+    fn test_check_panel_intersect_returns_clicked_panel() {
+        let mut gui_state = gui_state();
+        gui_state.update_region_map(
+            Region::Panel(SelectablePanel::Containers),
+            Rect::new(0, 0, 10, 10),
+        );
+        gui_state.update_region_map(
+            Region::Panel(SelectablePanel::Commands),
+            Rect::new(10, 0, 10, 10),
+        );
+        gui_state.update_region_map(
+            Region::Panel(SelectablePanel::Logs),
+            Rect::new(0, 10, 10, 10),
+        );
+
+        gui_state.check_panel_intersect(Rect::new(5, 5, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Containers);
+
+        gui_state.check_panel_intersect(Rect::new(15, 5, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Commands);
+
+        gui_state.check_panel_intersect(Rect::new(5, 15, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Logs);
+
+        gui_state.check_panel_intersect(Rect::new(50, 50, 1, 1));
+        assert_eq!(gui_state.get_selected_panel(), SelectablePanel::Logs);
+    }
+
+    #[test]
+    fn test_get_intersect_button() {
+        let mut gui_state = gui_state();
+        gui_state.update_region_map(Region::Delete(DeleteButton::Confirm), Rect::new(0, 0, 5, 2));
+        gui_state.update_region_map(Region::Delete(DeleteButton::Cancel), Rect::new(10, 0, 5, 2));
+
+        assert_eq!(
+            gui_state.get_intersect_button(Rect::new(1, 0, 1, 1)),
+            Some(DeleteButton::Confirm)
+        );
+        assert_eq!(
+            gui_state.get_intersect_button(Rect::new(11, 1, 1, 1)),
+            Some(DeleteButton::Cancel)
+        );
+        assert_eq!(gui_state.get_intersect_button(Rect::new(20, 0, 1, 1)), None);
+    }
+
+    #[test]
+    fn test_get_intersect_header() {
+        let mut gui_state = gui_state();
+        gui_state.update_region_map(Region::Header(Header::Name), Rect::new(0, 0, 10, 1));
+        gui_state.update_region_map(Region::Header(Header::Image), Rect::new(10, 0, 10, 1));
+
+        assert_eq!(
+            gui_state.get_intersect_header(Rect::new(5, 0, 1, 1)),
+            Some(Header::Name)
+        );
+        assert_eq!(
+            gui_state.get_intersect_header(Rect::new(15, 0, 1, 1)),
+            Some(Header::Image)
+        );
+        assert_eq!(gui_state.get_intersect_header(Rect::new(50, 0, 1, 1)), None);
     }
 }

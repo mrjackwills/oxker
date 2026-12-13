@@ -12,9 +12,13 @@ pub mod log_sanitizer {
             categorise_text(input)
                 .iter()
                 .map(|i| {
-                    let mut style = Style::default()
-                        .bg(color_ansi_to_tui(i.bg.unwrap_or(CansiColor::Black)))
-                        .fg(color_ansi_to_tui(i.fg.unwrap_or(CansiColor::White)));
+                    let mut style = Style::default();
+                    if let Some(bg) = i.bg {
+                        style = style.bg(color_ansi_to_tui(bg));
+                    }
+                    if let Some(fg) = i.fg {
+                        style = style.fg(color_ansi_to_tui(fg));
+                    }
                     if i.blink.is_some() {
                         style = style.add_modifier(Modifier::SLOW_BLINK);
                     }
@@ -134,6 +138,36 @@ mod tests {
                     style: Style::default().fg(Color::Magenta).bg(Color::Yellow),
                 },
             ],
+            alignment: None,
+            style: Style::default(),
+        }];
+        assert_eq!(result, expected);
+    }
+
+    #[test]
+    /// Input without escape codes keeps the terminal default colours
+    fn test_color_match_colorize_no_codes() {
+        let result = log_sanitizer::colorize_logs("oxker");
+        let expected = vec![Line {
+            spans: vec![Span {
+                content: std::borrow::Cow::Borrowed("oxker"),
+                style: Style::default(),
+            }],
+            alignment: None,
+            style: Style::default(),
+        }];
+        assert_eq!(result, expected);
+    }
+
+    #[test]
+    /// A foreground code sets no background
+    fn test_color_match_colorize_fg_only() {
+        let result = log_sanitizer::colorize_logs("\x1b[31mo");
+        let expected = vec![Line {
+            spans: vec![Span {
+                content: std::borrow::Cow::Borrowed("o"),
+                style: Style::default().fg(Color::Red),
+            }],
             alignment: None,
             style: Style::default(),
         }];

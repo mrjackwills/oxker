@@ -1,10 +1,10 @@
 
 networks:
   oxker-example-net:
-    name: oxker-examaple-net
+    name: oxker-example-net
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: postgres
     environment: 
      - POSTGRES_PASSWORD=never_use_this_password_in_production
@@ -39,9 +39,9 @@ services:
       resources:
         limits:
           memory: 512M
-  some_container:
-    container_name: some_container
-    image: some_container
+  container_unhealthy:
+    container_name: container_unhealthy
+    image: container_unhealthy
     build:
       context: .
       dockerfile: Dockerfile.unhealthy
@@ -53,6 +53,19 @@ services:
       resources:
         limits:
           memory: 128M
-
+  container_logs:
+    container_name: container_logs
+    image: container_logs
+    build:
+      context: .
+      dockerfile: Dockerfile.logs
+    ipc: private
+    restart: always
+    networks:
+      - oxker-example-net
+    deploy:
+      resources:
+        limits:
+          memory: 64M
 
 

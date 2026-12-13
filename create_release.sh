@@ -47,10 +47,10 @@ ask_continue() {
 	fi
 }
 
-# ask continue, or quit
+# Ask to build deb, returns 0 for yes, 1 for no
 ask_build_deb() {
 	if ! ask_yn "build deb"; then
-		exit
+		return 1
 	fi
 }
 
@@ -214,7 +214,9 @@ cross_build_x86_linux() {
 	check_cross
 	echo -e "${YELLOW}cross build --target x86_64-unknown-linux-musl --release${RESET}"
 	cross build --target x86_64-unknown-linux-musl --release
-	[ "$skip_confirm" -ne 1 ] && ask_build_deb
+	if [ "$skip_confirm" -ne 1 ] && ! ask_build_deb; then
+		return 0
+	fi
 	cargo deb --target=x86_64-unknown-linux-musl --no-build
 }
 
@@ -224,7 +226,9 @@ cross_build_aarch64_linux() {
 	check_cross
 	echo -e "${YELLOW}cross build --target aarch64-unknown-linux-musl --release${RESET}"
 	cross build --target aarch64-unknown-linux-musl --release
-	[ "$skip_confirm" -ne 1 ] && ask_build_deb
+	if [ "$skip_confirm" -ne 1 ] && ! ask_build_deb; then
+		return 0
+	fi
 	cargo deb --target=aarch64-unknown-linux-musl --no-build
 }
 
@@ -234,7 +238,9 @@ cross_build_armv6_linux() {
 	check_cross
 	echo -e "${YELLOW}cross build --target arm-unknown-linux-musleabihf --release${RESET}"
 	cross build --target arm-unknown-linux-musleabihf --release
-	[ "$skip_confirm" -ne 1 ] && ask_build_deb
+	if [ "$skip_confirm" -ne 1 ] && ! ask_build_deb; then
+		return 0
+	fi
 	cargo deb --target arm-unknown-linux-musleabihf --no-build
 }
 

@@ -13,6 +13,9 @@ pub use {color_parser::AppColors, keymap_parser::Keymap};
 mod parse_args;
 mod parse_config_file;
 
+/// Default number of log lines to initially store and display for each container
+pub const DEFAULT_LOG_LENGTH: usize = 25000;
+
 #[derive(Debug, Clone)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Config {
@@ -23,12 +26,15 @@ pub struct Config {
     pub host: Option<String>,
     pub in_container: bool,
     pub keymap: Keymap,
+    pub log_length: usize,
     pub log_search_case_sensitive: bool,
+    pub read_only: bool,
     pub raw_logs: bool,
     pub dir_config: Option<PathBuf>,
     pub dir_save: Option<PathBuf>,
     pub show_logs: bool,
     pub show_self: bool,
+    pub show_stopped: bool,
     pub show_std_err: bool,
     pub show_timestamp: bool,
     pub timestamp_format: String,
@@ -46,12 +52,15 @@ impl From<&Args> for Config {
             host: args.host.clone(),
             in_container: Self::check_if_in_container(),
             keymap: Keymap::new(),
+            log_length: args.log_length,
             log_search_case_sensitive: true,
             raw_logs: args.raw,
+            read_only: args.read_only,
             dir_save: Self::try_get_logs_dir(args.save_dir.as_ref()),
             dir_config: args.config_file.as_ref().map(|i| PathBuf::from(&i)),
             show_logs: true,
             show_self: args.show_self,
+            show_stopped: true,
             show_std_err: !args.no_std_err,
             show_timestamp: !args.timestamp,
             timestamp_format: Self::parse_timestamp_format(None),
@@ -72,11 +81,14 @@ impl From<(ConfigFile, Option<PathBuf>)> for Config {
             host: config_file.host,
             in_container: Self::check_if_in_container(),
             keymap: Keymap::from(config_file.keymap),
+            log_length: config_file.log_length.unwrap_or(DEFAULT_LOG_LENGTH),
             log_search_case_sensitive: config_file.log_search_case_sensitive.unwrap_or(true),
-            raw_logs: config_file.raw_logs.unwrap_or(false),
+            raw_logs: config_file.raw_logs.unwrap_or_default(),
+            read_only: config_file.read_only.unwrap_or_default(),
             dir_save: Self::try_get_logs_dir(config_file.save_dir.as_ref()),
             show_logs: config_file.show_logs.unwrap_or(true),
             show_self: config_file.show_self.unwrap_or(false),
+            show_stopped: config_file.show_stopped.unwrap_or(true),
             show_std_err: config_file.show_std_err.unwrap_or(true),
             show_timestamp: config_file.show_timestamp.unwrap_or(true),
             timestamp_format: Self::parse_timestamp_format(config_file.timestamp_format),
@@ -157,12 +169,12 @@ impl Config {
             self.docker_interval_ms = config_from_cli.docker_interval_ms;
         }
 
-        if config_from_cli.docker_interval_ms < 1000 {
-            self.docker_interval_ms = default_args.docker_interval;
+        if config_from_cli.log_length != default_args.log_length {
+            self.log_length = config_from_cli.log_length;
         }
 
-        if config_from_cli.raw_logs != default_args.raw {
-            self.raw_logs = config_from_cli.raw_logs;
+        if config_from_cli.docker_interval_ms < 1000 {
+            self.docker_interval_ms = default_args.docker_interval;
         }
 
         if config_from_cli.show_self != default_args.show_self {
@@ -195,6 +207,10 @@ impl Config {
 
         if self.color_logs && self.raw_logs {
             self.raw_logs = false;
+        }
+
+        if config_from_cli.read_only != default_args.read_only {
+            self.read_only = config_from_cli.read_only;
         }
         self
     }
@@ -282,4 +298,6 @@ mod tests {
             assert_eq!(result, expected);
         }
     }
+
+    // TODO add test for merge_config
 }

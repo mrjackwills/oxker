@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use parking_lot::Mutex;
 use ratatui::{
     layout::{Constraint, Rect},
     style::Style,
@@ -81,24 +78,16 @@ pub fn max_line_width(text: &str) -> usize {
 /// add custom title based on state of each panel
 fn generate_block<'a>(
     area: Rect,
-    colors: AppColors,
+    colors: &AppColors,
     fd: &FrameData,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
     panel: SelectablePanel,
+    suffix: &str,
+    scroll_title: Option<&str>,
 ) -> Block<'a> {
-    gui_state
-        .lock()
-        .update_region_map(Region::Panel(panel), area);
+    gui_state.update_region_map(Region::Panel(panel), area);
 
-    let mut title = match panel {
-        SelectablePanel::Containers => {
-            format!("{}{}", panel.title(), fd.container_title)
-        }
-        SelectablePanel::Logs => {
-            format!("{}{}", panel.title(), fd.log_title)
-        }
-        SelectablePanel::Commands => String::new(),
-    };
+    let mut title = format!("{}{}", panel.title(), suffix);
     if !title.is_empty() {
         title = format!(" {title} ");
     }
@@ -108,14 +97,14 @@ fn generate_block<'a>(
         .title(ratatui::text::Line::from(title).left_aligned());
 
     if panel == SelectablePanel::Logs
-        && let Some(x) = fd.scroll_title.as_ref()
+        && let Some(x) = scroll_title
     {
         block = block
             .title_bottom(x.to_owned())
             .title_alignment(ratatui::layout::Alignment::Right);
     }
     if !fd.status.contains(&Status::Filter) {
-        if fd.selected_panel == panel {
+        if gui_state.get_selected_panel() == panel {
             block = block.border_style(Style::default().fg(colors.borders.selected));
         } else {
             block = block.border_style(Style::default().fg(colors.borders.unselected));
@@ -140,7 +129,7 @@ pub mod tests {
     use crate::{
         app_data::{AppData, ContainerId, ContainerImage, ContainerName, ContainerPorts},
         app_error::AppError,
-        docker_data::StatsData,
+        docker_data::{DockerLogsData, StatsData},
         tests::{gen_appdata, gen_containers},
         ui::{GuiState, Rerender, Status, draw_frame},
     };
@@ -161,34 +150,38 @@ pub mod tests {
     pub const COLOR_TX: Color = Color::Rgb(205, 140, 140);
     pub const COLOR_ORANGE: Color = Color::Rgb(255, 178, 36);
 
+    #[cfg(test)]
+    impl From<(Vec<String>, &ContainerId)> for DockerLogsData {
+        fn from(d: (Vec<String>, &ContainerId)) -> Self {
+            Self {
+                abridged: false,
+                id: d.1.to_owned(),
+                logs: d.0,
+                last_updated: 0,
+            }
+        }
+    }
+
+    /// Crossterm displays Control as Ctrl on Windows. Consume the three extra
+    /// padding spaces so the snapshot still checks the original column widths.
+    pub fn help_snapshot(backend: &TestBackend) -> String {
+        backend.to_string().replace("Ctrl   ", "Control")
+    }
+
     /// Create a FrameData struct from two Arc<mutex>'s, instead of from UI
     impl From<(&Arc<Mutex<AppData>>, &Arc<Mutex<GuiState>>)> for FrameData {
         fn from(data: (&Arc<Mutex<AppData>>, &Arc<Mutex<GuiState>>)) -> Self {
-            let (mut app_data, gui_data) = (data.0.lock(), data.1.lock());
+            let (app_data, gui_data) = (data.0.lock(), data.1.lock());
 
             let (filter_by, filter_term) = app_data.get_filter();
             Self {
                 chart_data: app_data.get_chart_data(),
-                color_logs: app_data.config.color_logs,
                 columns: app_data.get_width(),
-                container_title: app_data.get_container_title(),
-                delete_confirm: gui_data.get_delete_container(),
                 filter_by,
                 filter_term: filter_term.cloned(),
                 has_containers: app_data.get_container_len() > 0,
-                has_error: app_data.get_error(),
-                show_logs: gui_data.get_show_logs(),
-                info_text: gui_data.info_box_text.clone(),
-                is_loading: gui_data.is_loading(),
-                log_search: app_data.gen_log_search(),
                 loading_icon: gui_data.get_loading().to_string(),
-                log_height: gui_data.get_log_height(),
-                log_title: app_data.get_log_title(),
-                scroll_title: app_data.get_scroll_title(gui_data.get_screen_width()),
                 port_max_lens: app_data.get_longest_port(),
-                ports: app_data.get_selected_ports(),
-                selected_panel: gui_data.get_selected_panel(),
-                sorted_by: app_data.get_sorted(),
                 status: gui_data.get_status(),
             }
         }
@@ -246,7 +239,7 @@ pub mod tests {
         setup
             .app_data
             .lock()
-            .update_all_container_logs(vec![(logs, setup.ids[0].clone())]);
+            .update_all_container_logs(vec![DockerLogsData::from((logs, &setup.ids[0]))]);
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -291,14 +284,19 @@ pub mod tests {
                 private: 8003,
                 public: Some(8003),
             });
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
+        let config = setup.app_data.lock().config.clone();
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 
@@ -321,8 +319,8 @@ pub mod tests {
                 public: Some(8003),
             });
 
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
+        let config = setup.app_data.lock().config.clone();
+
         setup
             .gui_state
             .lock()
@@ -330,11 +328,17 @@ pub mod tests {
         setup.app_data.lock().filter_term_push('r');
         setup.app_data.lock().filter_term_push('_');
         setup.app_data.lock().filter_term_push('1');
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 
@@ -361,13 +365,19 @@ pub mod tests {
         setup.app_data.lock().containers.items[0].image =
             ContainerImage::from("a_long_image_name_for_the_purposes_of_this_test");
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
+        let config = setup.app_data.lock().config.clone();
+
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 
@@ -388,15 +398,21 @@ pub mod tests {
                 private: 8003,
                 public: Some(8003),
             });
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
+        let config = setup.app_data.lock().config.clone();
+
         setup.gui_state.lock().log_height_zero();
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 
@@ -417,18 +433,24 @@ pub mod tests {
                 private: 8003,
                 public: Some(8003),
             });
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
+        let config = setup.app_data.lock().config.clone();
+
         setup.gui_state.lock().log_height_zero();
 
         for _ in 0..=3 {
             setup.gui_state.lock().log_height_increase();
         }
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 
@@ -449,20 +471,25 @@ pub mod tests {
                 private: 8003,
                 public: Some(8003),
             });
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
+        let config = setup.app_data.lock().config.clone();
 
         setup.gui_state.lock().status_push(Status::Help);
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 
-        assert_snapshot!(setup.terminal.backend());
+        assert_snapshot!(help_snapshot(setup.terminal.backend()));
     }
 
     #[test]
@@ -479,8 +506,6 @@ pub mod tests {
                 private: 8003,
                 public: Some(8003),
             });
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
 
         setup.app_data.lock().set_error(
             AppError::DockerCommand(crate::app_data::DockerCommand::Pause),
@@ -488,11 +513,18 @@ pub mod tests {
             Status::Error,
         );
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
+        let config = setup.app_data.lock().config.clone();
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 
@@ -513,18 +545,24 @@ pub mod tests {
                 private: 8003,
                 public: Some(8003),
             });
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
+        let config = setup.app_data.lock().config.clone();
+
         setup
             .gui_state
             .lock()
             .set_delete_container(setup.app_data.lock().get_selected_container_id());
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 
@@ -545,14 +583,54 @@ pub mod tests {
                 private: 8003,
                 public: Some(8003),
             });
-        let colors = setup.app_data.lock().config.app_colors;
-        let keymap = setup.app_data.lock().config.keymap.clone();
+        let config = setup.app_data.lock().config.clone();
+
         setup.gui_state.lock().set_info_box("This is a test");
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
         setup
             .terminal
             .draw(|f| {
-                draw_frame(&setup.app_data, colors, &keymap, f, &fd, &setup.gui_state);
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
+            })
+            .unwrap();
+
+        assert_snapshot!(setup.terminal.backend());
+    }
+
+    #[test]
+    /// Check that the whole layout is drawn without the command panel when in read only mode
+    fn test_draw_blocks_whole_layout_read_only() {
+        let mut setup = test_setup(160, 30, true, true);
+        setup.app_data.lock().config.read_only = true;
+
+        insert_all_chart_data(&setup);
+        insert_logs(&setup);
+        setup.app_data.lock().containers.items[0]
+            .ports
+            .push(ContainerPorts {
+                ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                private: 8003,
+                public: Some(8003),
+            });
+        let config = setup.app_data.lock().config.clone();
+
+        let fd = FrameData::new(&setup.app_data.lock(), &setup.gui_state.lock());
+        setup
+            .terminal
+            .draw(|f| {
+                draw_frame(
+                    &mut setup.app_data.lock(),
+                    &config,
+                    f,
+                    &fd,
+                    &mut setup.gui_state.lock(),
+                );
             })
             .unwrap();
 

@@ -67,11 +67,14 @@ pub struct ConfigFile {
     pub gui: Option<bool>,
     pub host: Option<String>,
     pub keymap: Option<ConfigKeymap>,
+    pub log_length: Option<usize>,
     pub log_search_case_sensitive: Option<bool>,
     pub raw_logs: Option<bool>,
+    pub read_only: Option<bool>,
     pub save_dir: Option<String>,
     pub show_logs: Option<bool>,
     pub show_self: Option<bool>,
+    pub show_stopped: Option<bool>,
     pub show_std_err: Option<bool>,
     pub show_timestamp: Option<bool>,
     pub timestamp_format: Option<String>,
@@ -173,7 +176,7 @@ impl ConfigFile {
 #[allow(clippy::unwrap_used)]
 mod tests {
 
-    use crate::config::{AppColors, Keymap};
+    use crate::config::{AppColors, DEFAULT_LOG_LENGTH, Keymap};
 
     use super::ConfigFile;
 
@@ -183,6 +186,22 @@ mod tests {
         let example_toml = include_str!("./config.toml");
         let result = ConfigFile::parse(super::ConfigFileFormat::Toml, example_toml);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    /// make sure the config files use the default log length
+    fn test_parse_config_log_length_all() {
+        let example_toml = include_str!("./config.toml");
+        let result = ConfigFile::parse(super::ConfigFileFormat::Toml, example_toml).unwrap();
+        assert_eq!(result.log_length, Some(DEFAULT_LOG_LENGTH));
+
+        let example_toml_docs = include_str!("../../example_config/example.config.toml");
+        let result = ConfigFile::parse(super::ConfigFileFormat::Toml, example_toml_docs).unwrap();
+        assert_eq!(result.log_length, Some(DEFAULT_LOG_LENGTH));
+
+        let example_jsonc = include_str!("../../example_config/example.config.jsonc");
+        let result = ConfigFile::parse(super::ConfigFileFormat::Jsonc, example_jsonc).unwrap();
+        assert_eq!(result.log_length, Some(DEFAULT_LOG_LENGTH));
     }
 
     #[test]
@@ -217,8 +236,15 @@ mod tests {
         assert!(result_toml.keymap.is_some());
         let result_toml = result_toml.keymap.unwrap();
 
+        let example_toml_docs = include_str!("../../example_config/example.config.toml");
+        let result_toml_docs =
+            ConfigFile::parse(super::ConfigFileFormat::Toml, example_toml_docs).unwrap();
+        assert!(result_toml_docs.keymap.is_some());
+        let result_toml_docs = result_toml_docs.keymap.unwrap();
+
         assert_eq!(Keymap::from(Some(result_toml.clone())), Keymap::new());
         assert_eq!(result_toml, result_jsonc);
+        assert_eq!(result_toml_docs, result_toml);
     }
 
     #[test]

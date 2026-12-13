@@ -1,6 +1,6 @@
 ---
 source: src/ui/draw_blocks/mod.rs
-expression: setup.terminal.backend()
+expression: help_snapshot(setup.terminal.backend())
 ---
 "    name          state       status      cpu      memory/limit          id         image     ↓ rx      ↑ tx                                  ( h ) exit help   "
 "╭ Containers 1/3 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮╭──────────────╮"
@@ -31,14 +31,14 @@ expression: setup.terminal.backend()
 "│                      │ - =                  change log section height         \          toggle of section visibility                 │                      │"
 "│                      │ 1 ~ 9                sort by header - or click header  0          stop sort                                    │                      │"
 "│                      │ Tab Back Tab         change panel                      m          toggle mouse capture - allows text selection │                      │"
-"╰──────────────────────│ s                    save logs to file                                                                         │──────────────────────╯"
+"╰──────────────────────│ s                    save logs to file                 r          toggle visibility of stopped containers      │──────────────────────╯"
 "╭────────────── cpu 03.│                                                                                                                │──── ports ───────────╮"
 "│10.00%│     •         ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ ip   private   public│"
 "│      │    ••                            ││         │    ••                         ││         │    ••                         │ │               8001         │"
 "│      │   • •                            ││         │   • •                         ││         │    ••                         │ │127.0.0.1      8003     8003│"
-"│      │   • •                            ││         │   • •                         ││0.00 kb/s│    ••                         │ │                            │"
+"│      │   • •                            ││         │   • •                         ││0.00 kB/s│    ••                         │ │                            │"
 "│      │  •   •                           ││         │  •  •                         ││         │     •                         │ │                            │"
-"│      │ •    ••                          ││         │ •   ••                        ││0.00 kb/s│     •                         │ │                            │"
+"│      │ •    ••                          ││         │ •   ••                        ││0.00 kB/s│     •                         │ │                            │"
 "│      │••    •                           ││         │••   ••                        ││         │     •                         │ │                            │"
 "│      │                                  ││         │                               ││         │     •                         │ │                            │"
 "╰─────────────────────────────────────────╯╰─────────────────────────────────────────╯╰─────────────────────────────────────────╯ ╰────────────────────────────╯"

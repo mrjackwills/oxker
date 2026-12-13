@@ -12,7 +12,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use tokio::sync::mpsc::{Receiver, Sender};
 use tracing::{Level, error, info};
 
 mod app_data;
@@ -21,8 +20,10 @@ mod config;
 mod docker_data;
 mod exec;
 mod input_handler;
+mod ssh;
 mod ui;
 
+use ssh::{SshTarget, SshTunnel};
 use ui::{GuiState, Rerender, Status, Ui};
 
 use crate::docker_data::DockerMessage;
@@ -32,6 +33,9 @@ const ENTRY_POINT: &str = "/app/oxker";
 const ENV_KEY: &str = "OXKER_RUNTIME";
 const ENV_VALUE: &str = "container";
 const DOCKER_HOST: &str = "DOCKER_HOST";
+
+type Tx<T> = crossfire::MAsyncTx<crossfire::mpsc::Array<T>>;
+type Rx<T> = crossfire::AsyncRx<crossfire::mpsc::Array<T>>;
 
 /// Enable tracing, only really used in debug mode, for now
 /// write to file if `-g` is set?
@@ -53,20 +57,40 @@ fn read_docker_host(config: &Config) -> Option<String> {
     }
 }
 
+/// If the host is an `ssh://` url, open an ssh tunnel to the remote Docker socket
+async fn ssh_init(
+    app_data: &Arc<Mutex<AppData>>,
+    host: Option<&str>,
+) -> Result<Option<SshTunnel>, ()> {
+    let Some(target) = host.and_then(SshTarget::parse) else {
+        return Ok(None);
+    };
+    let tunnel = SshTunnel::open(&target).await.map_err(|e| error!("{e}"))?;
+    app_data.lock().docker_cli_host = Some(format!("unix://{}", tunnel.socket()));
+    Ok(Some(tunnel))
+}
+
 /// Create docker daemon handler, and only spawn up the docker data handler if a ping returns non-error
+/// The returned ssh tunnel, if any, must be kept alive for as long as the Docker connection is used
 async fn docker_init(
     app_data: &Arc<Mutex<AppData>>,
-    docker_rx: Receiver<DockerMessage>,
-    docker_tx: Sender<DockerMessage>,
+    docker_rx: Rx<DockerMessage>,
+    docker_tx: Tx<DockerMessage>,
     gui_state: &Arc<Mutex<GuiState>>,
-) {
+) -> Option<SshTunnel> {
     let host = read_docker_host(&app_data.lock().config);
+    let tunnel = ssh_init(app_data, host.as_deref()).await;
+    let socket = match &tunnel {
+        Ok(Some(tunnel)) => Some(tunnel.socket()),
+        _ => host.clone(),
+    };
 
-    if let Ok(docker) = host
-        .as_ref()
-        .map_or_else(Docker::connect_with_defaults, |host| {
-            Docker::connect_with_socket(host, 120, API_DEFAULT_VERSION)
-        })
+    if tunnel.is_ok()
+        && let Ok(docker) = socket
+            .as_ref()
+            .map_or_else(Docker::connect_with_defaults, |socket| {
+                Docker::connect_with_socket(socket, 120, API_DEFAULT_VERSION)
+            })
         && docker.ping().await.is_ok()
     {
         tokio::spawn(DockerData::start(
@@ -83,19 +107,20 @@ async fn docker_init(
             Status::DockerConnect(host),
         );
     }
+    tunnel.ok().flatten()
 }
 
 /// Create data for, and then spawn a tokio thread, for the input handler
 fn handler_init(
     app_data: &Arc<Mutex<AppData>>,
-    docker_sx: &Sender<DockerMessage>,
+    docker_rx: &Tx<DockerMessage>,
     gui_state: &Arc<Mutex<GuiState>>,
-    input_rx: Receiver<InputMessages>,
+    input_rx: Rx<InputMessages>,
     is_running: &Arc<AtomicBool>,
 ) {
     tokio::spawn(input_handler::InputHandler::start(
         Arc::clone(app_data),
-        docker_sx.clone(),
+        docker_rx.clone(),
         Arc::clone(gui_state),
         Arc::clone(is_running),
         input_rx,
@@ -111,12 +136,12 @@ async fn main() {
     let app_data = Arc::new(Mutex::new(AppData::new(config.clone(), &redraw)));
     let gui_state = Arc::new(Mutex::new(GuiState::new(&redraw, config.show_logs)));
     let is_running = Arc::new(AtomicBool::new(true));
-    let (docker_tx, docker_rx) = tokio::sync::mpsc::channel(32);
+    let (docker_tx, docker_rx) = crossfire::mpsc::bounded_async(32);
 
-    docker_init(&app_data, docker_rx, docker_tx.clone(), &gui_state).await;
+    let ssh_tunnel = docker_init(&app_data, docker_rx, docker_tx.clone(), &gui_state).await;
 
     if config.gui {
-        let (input_tx, input_rx) = tokio::sync::mpsc::channel(32);
+        let (input_tx, input_rx) = crossfire::mpsc::bounded_async(32);
         handler_init(&app_data, &docker_tx, &gui_state, input_rx, &is_running);
         Ui::start(app_data, gui_state, input_tx, is_running, redraw).await;
     } else {
@@ -127,6 +152,7 @@ async fn main() {
             let err = app_data.lock().get_error();
             if let Some(err) = err {
                 error!("{}", err);
+                drop(ssh_tunnel);
                 process::exit(1);
             }
             if let Some(Ok(to_sleep)) = u128::from(config.docker_interval_ms)
@@ -166,7 +192,7 @@ mod tests {
             AppData, ContainerId, ContainerItem, ContainerPorts, ContainerStatus, Filter,
             RunningState, State, StatefulList,
         },
-        config::{AppColors, Config, Keymap},
+        config::{AppColors, Config, DEFAULT_LOG_LENGTH, Keymap},
         ui::Rerender,
     };
 
@@ -182,10 +208,13 @@ mod tests {
             host: None,
             in_container: false,
             keymap: Keymap::new(),
+            log_length: DEFAULT_LOG_LENGTH,
             log_search_case_sensitive: true,
+            read_only: false,
             raw_logs: false,
             show_logs: true,
             show_self: false,
+            show_stopped: true,
             show_std_err: false,
             show_timestamp: false,
             timestamp_format: "HH:MM:SS.NNNNN dd-mm-yyyy".to_owned(),
@@ -216,10 +245,12 @@ mod tests {
             containers: StatefulList::new(containers.to_vec()),
             hidden_containers: vec![],
             current_sorted_id: vec![],
+            docker_cli_host: None,
             inspect_data: None,
             error: None,
             sorted_by: None,
             rerender: Arc::new(Rerender::new()),
+            show_stopped: true,
             filter: Filter::new(),
             config: gen_config(),
         }

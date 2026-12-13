@@ -8,14 +8,19 @@ use ratatui::{
 };
 
 use crate::{
-    app_data::LogsButton,
+    app_data::{LogSearch, LogsButton},
     config::{AppColors, Keymap},
-    ui::FrameData,
 };
 
 // background, text, selected_text, highlight;
 /// Draw the filter bar
-pub fn draw(area: Rect, colors: AppColors, frame: &mut Frame, fd: &FrameData, keymap: &Keymap) {
+pub fn draw(
+    area: Rect,
+    colors: &AppColors,
+    frame: &mut Frame,
+    log_search: Option<&LogSearch>,
+    keymap: &Keymap,
+) {
     let style_but = Style::default()
         .fg(colors.log_search.button_text)
         .bg(colors.log_search.highlight);
@@ -37,7 +42,7 @@ pub fn draw(area: Rect, colors: AppColors, frame: &mut Frame, fd: &FrameData, ke
             .add_modifier(Modifier::BOLD),
     )]);
 
-    if let Some(log_search) = fd.log_search.as_ref() {
+    if let Some(log_search) = log_search {
         line.extend([
             Span::styled(
                 log_search
@@ -56,7 +61,7 @@ pub fn draw(area: Rect, colors: AppColors, frame: &mut Frame, fd: &FrameData, ke
         .alignment(ratatui::layout::Alignment::Left)
         .style(Style::default().bg(colors.log_search.background));
     let mut line = vec![];
-    if let Some(log_search) = fd.log_search.as_ref() {
+    if let Some(log_search) = log_search {
         if let Some(buttons) = log_search.buttons.as_ref() {
             let down = if keymap.scroll_down.0 == KeyCode::Down {
                 "↑".to_owned()
@@ -126,10 +131,7 @@ mod tests {
 
     use crate::{
         config::{AppColors, Keymap},
-        ui::{
-            FrameData,
-            draw_blocks::tests::{get_result, insert_logs, test_setup},
-        },
+        ui::draw_blocks::tests::{get_result, insert_logs, test_setup},
     };
 
     #[test]
@@ -142,10 +144,17 @@ mod tests {
             .gui_state
             .lock()
             .status_push(crate::ui::Status::SearchLogs);
+        let log_search = setup.app_data.lock().gen_log_search();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &setup.fd, &Keymap::new());
+                super::draw(
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    log_search.as_ref(),
+                    &Keymap::new(),
+                );
             })
             .unwrap();
 
@@ -189,12 +198,18 @@ mod tests {
 
         setup.app_data.lock().log_search_push('e');
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let log_search = setup.app_data.lock().gen_log_search();
 
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &Keymap::new());
+                super::draw(
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    log_search.as_ref(),
+                    &Keymap::new(),
+                );
             })
             .unwrap();
 
@@ -247,11 +262,17 @@ mod tests {
             .lock()
             .log_scroll(&crate::app_data::ScrollDirection::Up, 1);
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let log_search = setup.app_data.lock().gen_log_search();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &Keymap::new());
+                super::draw(
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    log_search.as_ref(),
+                    &Keymap::new(),
+                );
             })
             .unwrap();
 
@@ -300,11 +321,17 @@ mod tests {
             .lock()
             .log_scroll(&crate::app_data::ScrollDirection::Up, 1);
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let log_search = setup.app_data.lock().gen_log_search();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &Keymap::new());
+                super::draw(
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    log_search.as_ref(),
+                    &Keymap::new(),
+                );
             })
             .unwrap();
 
@@ -348,12 +375,18 @@ mod tests {
             .status_push(crate::ui::Status::SearchLogs);
 
         setup.app_data.lock().log_search_push('z');
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let log_search = setup.app_data.lock().gen_log_search();
 
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &Keymap::new());
+                super::draw(
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    log_search.as_ref(),
+                    &Keymap::new(),
+                );
             })
             .unwrap();
 
@@ -405,12 +438,18 @@ mod tests {
             .app_data
             .lock()
             .log_scroll(&crate::app_data::ScrollDirection::Up, 1);
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let log_search = setup.app_data.lock().gen_log_search();
 
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, AppColors::new(), f, &fd, &keymap);
+                super::draw(
+                    setup.area,
+                    &AppColors::new(),
+                    f,
+                    log_search.as_ref(),
+                    &keymap,
+                );
             })
             .unwrap();
 
@@ -442,11 +481,11 @@ mod tests {
         colors.log_search.button_text = Color::Yellow;
         colors.log_search.text = Color::Magenta;
 
-        let fd = FrameData::from((&setup.app_data, &setup.gui_state));
+        let log_search = setup.app_data.lock().gen_log_search();
         setup
             .terminal
             .draw(|f| {
-                super::draw(setup.area, colors, f, &fd, &Keymap::new());
+                super::draw(setup.area, &colors, f, log_search.as_ref(), &Keymap::new());
             })
             .unwrap();
 

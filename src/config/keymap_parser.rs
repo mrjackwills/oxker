@@ -68,7 +68,8 @@ optional_config_struct!(
     sort_by_tx,
     sort_reset,
     toggle_help,
-    toggle_mouse_capture
+    toggle_mouse_capture,
+    toggle_show_stopped
 );
 
 config_struct!(
@@ -105,7 +106,8 @@ config_struct!(
     sort_by_tx,
     sort_reset,
     toggle_help,
-    toggle_mouse_capture
+    toggle_mouse_capture,
+    toggle_show_stopped
 );
 
 impl Keymap {
@@ -145,6 +147,7 @@ impl Keymap {
             sort_reset: (KeyCode::Char('0'), None),
             toggle_help: (KeyCode::Char('h'), None),
             toggle_mouse_capture: (KeyCode::Char('m'), None),
+            toggle_show_stopped: (KeyCode::Char('r'), None),
         }
     }
 }
@@ -155,7 +158,7 @@ impl From<Option<ConfigKeymap>> for Keymap {
         let mut keymap = Self::new();
 
         let mut clash = HashSet::new();
-        let mut counter = 0;
+        let mut counter: usize = 0;
 
         let mut update_keymap =
             |vec_str: Option<Vec<String>>,
@@ -166,12 +169,12 @@ impl From<Option<ConfigKeymap>> for Keymap {
                 {
                     if let Some(first) = vec_keycode.first() {
                         keymap_clash.insert(*first);
-                        counter += 1;
+                        counter = counter.saturating_add(1);
                         keymap_field.0 = *first;
                     }
                     if let Some(second) = vec_keycode.get(1) {
                         keymap_clash.insert(*second);
-                        counter += 1;
+                        counter = counter.saturating_add(1);
                         keymap_field.1 = Some(*second);
                     } else {
                         keymap_field.1 = None;
@@ -202,6 +205,7 @@ impl From<Option<ConfigKeymap>> for Keymap {
             update_keymap(ck.exec, &mut keymap.exec, &mut clash);
             update_keymap(ck.filter_mode, &mut keymap.filter_mode, &mut clash);
             update_keymap(ck.force_redraw, &mut keymap.force_redraw, &mut clash);
+            update_keymap(ck.inspect, &mut keymap.inspect, &mut clash);
             update_keymap(ck.quit, &mut keymap.quit, &mut clash);
             update_keymap(ck.save_logs, &mut keymap.save_logs, &mut clash);
             update_keymap(ck.scroll_down, &mut keymap.scroll_down, &mut clash);
@@ -235,6 +239,11 @@ impl From<Option<ConfigKeymap>> for Keymap {
             update_keymap(
                 ck.toggle_mouse_capture,
                 &mut keymap.toggle_mouse_capture,
+                &mut clash,
+            );
+            update_keymap(
+                ck.toggle_show_stopped,
+                &mut keymap.toggle_show_stopped,
                 &mut clash,
             );
             // TODO need to check for clashes when using additional modifiers
@@ -422,6 +431,7 @@ mod tests {
             sort_reset: None,
             toggle_help: None,
             toggle_mouse_capture: None,
+            toggle_show_stopped: None,
         };
 
         let result = Keymap::from(Some(input));
@@ -441,7 +451,7 @@ mod tests {
             exec: gen_v(("g", "h")),
             filter_mode: gen_v(("i", "j")),
             force_redraw: gen_v(("k", "l")),
-            inspect: gen_v(("m", "n")),
+            inspect: gen_v(("9", "0")),
             scroll_back: gen_v(("s", "t")),
             scroll_forward: gen_v(("q", "r")),
             log_search_mode: gen_v(("1", "2")),
@@ -469,6 +479,7 @@ mod tests {
             sort_reset: gen_v((",", ".")),
             toggle_help: gen_v(("-", "=")),
             toggle_mouse_capture: gen_v(("\\", "/")),
+            toggle_show_stopped: gen_v(("BACKSPACE", "DELETE")),
         };
 
         let result = Keymap::from(Some(input));
@@ -480,7 +491,7 @@ mod tests {
             exec: (KeyCode::Char('g'), Some(KeyCode::Char('h'))),
             filter_mode: (KeyCode::Char('i'), Some(KeyCode::Char('j'))),
             force_redraw: (KeyCode::Char('k'), Some(KeyCode::Char('l'))),
-            inspect: (KeyCode::Char('i'), None),
+            inspect: (KeyCode::Char('9'), Some(KeyCode::Char('0'))),
             scroll_back: (KeyCode::Char('s'), Some(KeyCode::Char('t'))),
             scroll_forward: (KeyCode::Char('q'), Some(KeyCode::Char('r'))),
             log_search_mode: (KeyCode::Char('1'), Some(KeyCode::Char('2'))),
@@ -508,6 +519,7 @@ mod tests {
             sort_reset: (KeyCode::Char(','), Some(KeyCode::Char('.'))),
             toggle_help: (KeyCode::Char('-'), Some(KeyCode::Char('='))),
             toggle_mouse_capture: (KeyCode::Char('\\'), Some(KeyCode::Char('/'))),
+            toggle_show_stopped: (KeyCode::Backspace, Some(KeyCode::Delete)),
         };
         assert_eq!(expected, result);
     }

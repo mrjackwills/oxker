@@ -2,11 +2,7 @@ use bollard::models::{ContainerInspectResponse, ContainerSummary};
 use core::fmt;
 use parking_lot::Mutex;
 use ratatui::{layout::Size, text::Text, widgets::ListState};
-use std::{
-    hash::Hash,
-    sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{hash::Hash, sync::Arc};
 
 mod container_state;
 
@@ -14,7 +10,7 @@ use crate::{
     ENTRY_POINT,
     app_error::AppError,
     config::Config,
-    docker_data::StatsData,
+    docker_data::{DockerLogsData, StatsData},
     ui::{GuiState, Rerender, Status, log_sanitizer},
 };
 pub use container_state::*;
@@ -155,7 +151,7 @@ impl From<ContainerInspectResponse> for InspectData {
 }
 
 /// Global app_state, stored in an Arc<Mutex>
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 #[cfg(not(test))]
 pub struct AppData {
     containers: StatefulList<ContainerItem>,
@@ -164,12 +160,15 @@ pub struct AppData {
     hidden_containers: Vec<ContainerItem>,
     inspect_data: Option<InspectData>,
     rerender: Arc<Rerender>,
+    show_stopped: bool,
     sorted_by: Option<(Header, SortedOrder)>,
     current_sorted_id: Vec<ContainerId>,
     pub config: Config,
+    /// Host passed to the docker cli via `-H`, set when connected through an ssh tunnel
+    pub docker_cli_host: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 #[cfg(test)]
 pub struct AppData {
     pub config: Config,
@@ -179,7 +178,9 @@ pub struct AppData {
     pub hidden_containers: Vec<ContainerItem>,
     pub inspect_data: Option<InspectData>,
     pub current_sorted_id: Vec<ContainerId>,
+    pub docker_cli_host: Option<String>,
     pub rerender: Arc<Rerender>,
+    pub show_stopped: bool,
     pub sorted_by: Option<(Header, SortedOrder)>,
 }
 
@@ -187,9 +188,11 @@ impl AppData {
     /// Generate a default app_state
     pub fn new(config: Config, redraw: &Arc<Rerender>) -> Self {
         Self {
+            show_stopped: config.show_stopped,
             config,
             containers: StatefulList::new(vec![]),
             current_sorted_id: vec![],
+            docker_cli_host: None,
             error: None,
             filter: Filter::new(),
             hidden_containers: vec![],
@@ -197,15 +200,6 @@ impl AppData {
             rerender: Arc::clone(redraw),
             sorted_by: None,
         }
-    }
-
-    /// Current time as unix timestamp
-    #[allow(clippy::expect_used)]
-    fn get_systemtime() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("In our known reality, this error should never occur")
-            .as_secs()
     }
 
     pub fn clear_inspect_data(&mut self) {
@@ -239,8 +233,11 @@ impl AppData {
             .map(|i| i.logs.gen_log_search())
     }
 
-    /// Check if a given container can be inserted into the "visible" list, based on current filter term and filter_by
+    /// Check if a given container can be inserted into the "visible" list, based on current filter term, filter_by, and show_stopped
     fn can_insert(&self, container: &ContainerItem) -> bool {
+        if !self.show_stopped && container.state.is_stopped() {
+            return false;
+        }
         self.filter.term.as_ref().is_none_or(|term| {
             let term = term.to_lowercase();
             match self.filter.by {
@@ -362,15 +359,37 @@ impl AppData {
         }
     }
 
-    /// Remove the filter completely
+    /// Remove the filter term completely, stopped containers stay hidden if show_stopped is false
     pub fn filter_term_clear(&mut self) {
         self.filter.term = None;
-        while let Some(i) = self.hidden_containers.pop() {
-            if self.get_container_by_id(&i.id).is_none() {
-                self.containers.items.push(i);
-            }
-        }
+        self.refilter_keep_selection();
+    }
+
+    /// Re-check every container against the filter, keeping the currently selected container selected if it's still visible, else select the first container
+    fn refilter_keep_selection(&mut self) {
+        let selected_id = self.get_selected_container_id();
+        let mut all = std::mem::take(&mut self.containers.items);
+        all.append(&mut self.hidden_containers);
+        let (visible, hidden) = all.into_iter().partition(|i| self.can_insert(i));
+        self.containers.items = visible;
+        self.hidden_containers = hidden;
         self.sort_containers();
+        let position =
+            selected_id.and_then(|id| self.containers.items.iter().position(|i| i.id == id));
+        if position.is_some() {
+            self.containers.state.select(position);
+        } else if self.containers.items.is_empty() {
+            self.containers.state.select(None);
+        } else {
+            self.containers.start();
+        }
+        self.rerender.update_draw();
+    }
+
+    /// Show or hide stopped containers
+    pub fn toggle_show_stopped(&mut self) {
+        self.show_stopped = !self.show_stopped;
+        self.refilter_keep_selection();
     }
 
     /// Container sort related methods
@@ -508,6 +527,12 @@ impl AppData {
         self.containers.items.len()
     }
 
+    /// check container list is empry, and read only, for panel next/prev commands
+    pub fn get_containers_read_only(&self) -> (bool, bool) {
+        (!self.containers.items.is_empty(), self.config.read_only)
+    }
+
+    /// For docker logs updates, get the state, id, and time last updated
     pub fn get_all_id_state(&self) -> Vec<(State, ContainerId, u64)> {
         self.containers
             .items
@@ -524,12 +549,28 @@ impl AppData {
 
     /// Get title for containers section, add a suffix indicating if the containers are currently under filter
     pub fn get_container_title(&self) -> String {
-        let suffix = if !self.hidden_containers.is_empty() && !self.containers.items.is_empty() {
+        let filtered = if self.filter.term.is_some()
+            && !self.hidden_containers.is_empty()
+            && !self.containers.items.is_empty()
+        {
             " - filtered"
         } else {
             ""
         };
-        format!("{}{}", self.containers.get_state_title(), suffix)
+        let stopped = if !self.show_stopped && !self.hidden_containers.is_empty() {
+            " - stopped hidden"
+        } else {
+            ""
+        };
+        let read_only = if self.config.read_only && !self.containers.items.is_empty() {
+            " - read only"
+        } else {
+            ""
+        };
+        format!(
+            "{}{filtered}{stopped}{read_only}",
+            self.containers.get_state_title()
+        )
     }
 
     /// Select the first container
@@ -548,13 +589,6 @@ impl AppData {
         for _ in 0..count {
             self.containers.scroll(scroll);
         }
-        // TODO fix this
-        // if let Some(selected) = self.get_selected_container_id() {
-        // self.docker_tx
-        // .send(DockerMessage::UpdateLog(selected))
-        // .await
-        // .ok();
-        // }
         self.rerender.update_draw();
     }
 
@@ -640,10 +674,10 @@ impl AppData {
     }
 
     /// Get the ContainerName of by ID
-    pub fn get_container_name_by_id(&mut self, id: &ContainerId) -> Option<&ContainerName> {
+    pub fn get_container_name_by_id(&self, id: &ContainerId) -> Option<&ContainerName> {
         self.containers
             .items
-            .iter_mut()
+            .iter()
             .find(|i| &i.id == id)
             .map(|i| &i.name)
     }
@@ -712,16 +746,10 @@ impl AppData {
         }
     }
 
-    /// Get mutable Option of the currently selected container DockerCommand state
-    pub fn get_control_state(&mut self) -> Option<&mut ListState> {
+    /// Get mutable Option of the currently selected container DockerCommand state & items
+    pub fn get_control_state_item(&mut self) -> Option<(&mut ListState, &mut Vec<DockerCommand>)> {
         self.get_mut_selected_container()
-            .map(|i| &mut i.docker_controls.state)
-    }
-
-    /// Get mutable Option of the currently selected container DockerCommand items
-    pub fn get_control_items(&mut self) -> Option<&mut Vec<DockerCommand>> {
-        self.get_mut_selected_container()
-            .map(|i| &mut i.docker_controls.items)
+            .map(|i| (&mut i.docker_controls.state, &mut i.docker_controls.items))
     }
 
     /// Logs related methods
@@ -738,7 +766,13 @@ impl AppData {
                 } else {
                     format!("{logs_len} ")
                 };
-                format!("{}- {} - {}", prefix, ci.name.get(), ci.image.get())
+                format!(
+                    "{}{}- {} - {}",
+                    prefix,
+                    ci.logs.get_abridged_title_text(),
+                    ci.name.get(),
+                    ci.image.get()
+                )
             })
     }
 
@@ -801,14 +835,13 @@ impl AppData {
         }
     }
 
-    /// Get mutable Vec of current containers logs
-    pub fn get_logs(&self, size: Size, padding: usize) -> Vec<Text<'static>> {
-        // TODO put this in self.tmp_logs, and clear on logs update or container scroll
+    /// Get the logs that can be visible for the selected container, and the index of the first item
+    pub fn get_logs(&self, size: Size, padding: usize) -> (usize, Vec<Text<'static>>) {
         self.containers
             .state
             .selected()
             .and_then(|i| self.containers.items.get(i))
-            .map_or(vec![], |i| i.logs.get_visible_logs(size, padding))
+            .map_or((0, vec![]), |i| i.logs.get_visible_logs(size, padding))
     }
 
     /// Get mutable Option of the currently selected container Logs state
@@ -964,6 +997,17 @@ impl AppData {
 
         let no_selection = self.containers.state.selected().is_none();
 
+        // Removed containers may also be in the hidden vec
+        self.hidden_containers.retain(|c| {
+            all_containers
+                .iter()
+                .filter_map(|i| i.id.as_ref())
+                .any(|x| x == c.id.get())
+        });
+
+        // A changed state/status may move a container between the visible & hidden vecs
+        let mut needs_refilter = false;
+
         for id in &all_ids {
             if !all_containers
                 .iter()
@@ -1032,8 +1076,10 @@ impl AppData {
                     }
                     if item.status != status {
                         item.status = status;
+                        needs_refilter = true;
                     }
                     if item.state != state {
+                        needs_refilter = true;
                         item.docker_controls.items = DockerCommand::gen_vec(state);
                         // Update the list state, needs to be None if the gen_vec returns an empty vec
                         match state {
@@ -1064,20 +1110,23 @@ impl AppData {
                 }
             }
         }
+        if needs_refilter && (!self.show_stopped || self.filter.term.is_some()) {
+            self.refilter_keep_selection();
+        }
         if no_selection && !self.containers.items.is_empty() {
             self.sort_containers();
             self.containers.start();
         }
     }
 
-    pub fn update_all_container_logs(&mut self, data: Vec<(Vec<String>, ContainerId)>) {
+    pub fn update_all_container_logs(&mut self, data: Vec<DockerLogsData>) {
         for i in data {
-            self.update_log_by_id(i.0, &i.1);
+            self.update_log_by_id(i);
         }
         self.rerender.update_draw();
     }
     /// Update logs of a given container, based on id
-    fn update_log_by_id(&mut self, logs: Vec<String>, id: &ContainerId) {
+    fn update_log_by_id(&mut self, docker_data: DockerLogsData) {
         let color = self.config.color_logs;
         let raw = self.config.raw_logs;
         let format = self.config.timestamp_format.clone();
@@ -1087,12 +1136,17 @@ impl AppData {
 
         let show_timestamp = self.config.show_timestamp;
 
-        if let Some(container) = self.get_any_container_by_id(id)
+        if let Some(container) = self.get_any_container_by_id(&docker_data.id)
             && !container.is_oxker
         {
-            container.last_updated = Self::get_systemtime();
+            container.last_updated = docker_data.last_updated;
             let current_len = container.logs.len();
-            for mut i in logs {
+            let has_new_lines = !docker_data.logs.is_empty();
+            if docker_data.abridged {
+                container.logs.set_abridged();
+            }
+            // Want to take the final x number of logs, if since == 0
+            for mut i in docker_data.logs {
                 let (log_tz, log_content) = LogsTz::splitter(i.as_str());
                 if show_timestamp {
                     i = format!(
@@ -1105,27 +1159,35 @@ impl AppData {
                 } else {
                     i = log_content;
                 }
-                let lines = if color {
+                let i = if color {
                     log_sanitizer::colorize_logs(&i)
                 } else if raw {
                     log_sanitizer::raw(&i)
                 } else {
                     log_sanitizer::remove_ansi(&i)
                 };
-                container.logs.insert(Text::from(lines), log_tz, cs);
+
+                container.logs.insert(Text::from(i), log_tz);
+            }
+
+            // Search once for the whole batch, not once per inserted line
+            if has_new_lines {
+                container.logs.search(cs, false);
             }
 
             // Set the logs selected row for each container
             // Either when no long currently selected, or currently selected (before updated) is already at end
             if container.logs.state().selected().is_none()
-                || container.logs.state().selected().map_or(1, |f| f + 1) == current_len
+                || container
+                    .logs
+                    .state()
+                    .selected()
+                    .map_or(1, |f| f.saturating_add(1))
+                    == current_len
             {
                 container.logs.end();
             }
         }
-        // if self.is_selected_container(id) {
-        // self.rerender.update_draw();
-        // }
     }
 }
 
@@ -1134,7 +1196,7 @@ impl AppData {
 mod tests {
 
     use super::*;
-    use crate::tests::{gen_appdata, gen_container_summary, gen_containers};
+    use crate::tests::{gen_appdata, gen_container_summary, gen_containers, gen_item};
     use std::collections::VecDeque;
 
     // ******* //
@@ -1277,6 +1339,108 @@ mod tests {
         assert_eq!(a.id, ContainerId::from("2"));
         assert_eq!(b.id, ContainerId::from("1"));
         assert_eq!(c.id, ContainerId::from("3"));
+    }
+
+    #[test]
+    /// Sort by header: cpu, with many containers & close values that previously panicked
+    /// with `user-provided comparison function does not correctly implement a total order`
+    fn test_app_data_sort_by_header_cpu_total_order() {
+        let pairs = [
+            ("c00", 0.174),
+            ("c01", 0.19),
+            ("c02", 0.469),
+            ("c03", 0.095),
+            ("c04", 0.281),
+            ("c05", 0.043),
+            ("c06", 0.313),
+            ("c07", 0.024),
+            ("c08", 0.186),
+            ("c09", 0.147),
+            ("c10", 0.032),
+            ("c11", 0.377),
+            ("c12", 0.073),
+            ("c13", 0.475),
+            ("c14", 0.179),
+            ("c15", 0.293),
+            ("c16", 0.017),
+            ("c17", 0.361),
+            ("c18", 0.349),
+            ("c19", 0.03),
+            ("c20", 0.191),
+            ("c21", 0.007),
+            ("c22", 0.1),
+            ("c23", 0.27),
+        ];
+
+        let containers = pairs
+            .iter()
+            .enumerate()
+            .map(|(index, (name, cpu))| {
+                let mut item = gen_item(&ContainerId::from(format!("{index}").as_str()), index + 1);
+                item.name = ContainerName::from(*name);
+                item.cpu_stats = VecDeque::from([CpuStats::new(*cpu)]);
+                item
+            })
+            .collect::<Vec<_>>();
+
+        let mut app_data = gen_appdata(&containers);
+
+        app_data.set_sorted(Some((Header::Cpu, SortedOrder::Asc)));
+        let sorted_cpu = app_data
+            .get_container_items()
+            .iter()
+            .map(|i| i.cpu_stats.back().copied().unwrap_or_default().get_value())
+            .collect::<Vec<_>>();
+        assert!(sorted_cpu.windows(2).all(|w| w[0] <= w[1]));
+
+        app_data.set_sorted(Some((Header::Cpu, SortedOrder::Desc)));
+        let sorted_cpu = app_data
+            .get_container_items()
+            .iter()
+            .map(|i| i.cpu_stats.back().copied().unwrap_or_default().get_value())
+            .collect::<Vec<_>>();
+        assert!(sorted_cpu.windows(2).all(|w| w[0] >= w[1]));
+    }
+
+    #[test]
+    /// Sort by header: cpu, close values that previously panicked, and name tie-breaking
+    fn test_app_data_set_sort_by_header_cpu_near_equal_values() {
+        let (_ids, containers) = gen_containers();
+
+        let mut app_data = gen_appdata(&containers);
+
+        for (id, cpu) in [("1", 0.02), ("2", 0.015), ("3", 0.019)] {
+            if let Some(i) = app_data.get_container_by_id(&ContainerId::from(id)) {
+                i.cpu_stats = VecDeque::from([CpuStats::new(cpu)]);
+            }
+        }
+
+        // ascending
+        app_data.set_sorted(Some((Header::Cpu, SortedOrder::Asc)));
+        let result = app_data.get_container_items();
+        let (a, b, c) = (&result[0], &result[1], &result[2]);
+        assert_eq!(a.id, ContainerId::from("2"));
+        assert_eq!(b.id, ContainerId::from("3"));
+        assert_eq!(c.id, ContainerId::from("1"));
+
+        // descending
+        app_data.set_sorted(Some((Header::Cpu, SortedOrder::Desc)));
+        let result = app_data.get_container_items();
+        let (a, b, c) = (&result[0], &result[1], &result[2]);
+        assert_eq!(a.id, ContainerId::from("1"));
+        assert_eq!(b.id, ContainerId::from("3"));
+        assert_eq!(c.id, ContainerId::from("2"));
+
+        // equal values break the tie by name, in the direction of the sort
+        if let Some(i) = app_data.get_container_by_id(&ContainerId::from("3")) {
+            i.cpu_stats = VecDeque::from([CpuStats::new(0.02)]);
+        }
+        app_data.sort_containers();
+        let result = app_data.get_container_items();
+        let (a, b, c) = (&result[0], &result[1], &result[2]);
+        assert_eq!(a.id, ContainerId::from("3"));
+        assert_eq!(b.id, ContainerId::from("1"));
+        assert_eq!(c.id, ContainerId::from("2"));
     }
 
     #[test]
@@ -1727,7 +1891,7 @@ mod tests {
     /// Get just the containers name by id
     fn test_app_data_get_container_name_by_id() {
         let (_ids, containers) = gen_containers();
-        let mut app_data = gen_appdata(&containers);
+        let app_data = gen_appdata(&containers);
 
         let result = app_data.get_container_name_by_id(&ContainerId::from("2"));
         assert_eq!(result, Some(&ContainerName::from("container_2")));
@@ -1834,7 +1998,7 @@ mod tests {
 
     #[test]
     /// DockerCommands get correct controls dependant on container state
-    fn test_app_data_get_control_items() {
+    fn test_app_data_get_control_state_item() {
         let test_state = |state: State, expected: &mut Vec<DockerCommand>| {
             let gen_item_state = |state: State| {
                 ContainerItem::new(
@@ -1852,8 +2016,8 @@ mod tests {
             app_data.containers_start();
             app_data.docker_controls_start();
 
-            let result = app_data.get_control_items();
-            assert_eq!(result, Some(expected));
+            let (_, items) = app_data.get_control_state_item().unwrap();
+            assert_eq!(items, expected);
         };
 
         test_state(
@@ -2086,7 +2250,8 @@ mod tests {
 
         // On last line of logs
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
-        app_data.update_log_by_id(logs, &ids[0]);
+
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
         let result = app_data.get_log_title();
         assert_eq!(result, " 3/3 - container_1 - image_1");
 
@@ -2118,7 +2283,7 @@ mod tests {
 
         // On last line of logs
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
-        app_data.update_log_by_id(logs, &ids[1]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[1])));
         let result = app_data.get_log_title();
         assert_eq!(result, " 3/3 - container_2 - image_2");
 
@@ -2141,14 +2306,14 @@ mod tests {
         app_data.containers_start();
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
 
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         let result = app_data.get_log_state();
         assert!(result.is_some());
         assert_eq!(result.as_ref().unwrap().selected(), Some(2));
         assert_eq!(result.unwrap().offset(), 0);
 
-        let result = app_data.get_logs(
+        let (_, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 4,
@@ -2168,7 +2333,7 @@ mod tests {
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
         app_data.containers_start();
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         app_data.log_start();
 
@@ -2188,7 +2353,7 @@ mod tests {
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
         app_data.containers_start();
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         app_data.log_start();
 
@@ -2218,7 +2383,7 @@ mod tests {
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
         app_data.containers_start();
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         app_data.log_start();
 
@@ -2266,7 +2431,7 @@ mod tests {
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
         app_data.containers_start();
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
         app_data.log_end();
 
@@ -2547,6 +2712,209 @@ mod tests {
         assert_eq!(result_post[1].state, State::Dead);
     }
 
+    // ************ //
+    // Show stopped //
+    // ************ //
+
+    /// Containers 1 & 3 running, container 2 exited, with container 1 selected
+    fn gen_appdata_one_stopped() -> AppData {
+        let (_, mut containers) = gen_containers();
+        containers[1].state = State::Exited;
+        let mut app_data = gen_appdata(&containers);
+        app_data.containers_start();
+        app_data
+    }
+
+    fn visible_ids(app_data: &AppData) -> Vec<ContainerId> {
+        app_data
+            .get_container_items()
+            .iter()
+            .map(|i| i.id.clone())
+            .collect()
+    }
+
+    #[test]
+    /// is_stopped is true for exited, dead & unknown (created) states only
+    fn test_app_data_state_is_stopped() {
+        for state in [State::Exited, State::Dead, State::Unknown] {
+            assert!(state.is_stopped());
+        }
+        for state in [
+            State::Paused,
+            State::Removing,
+            State::Restarting,
+            State::Running(RunningState::Healthy),
+            State::Running(RunningState::Unhealthy),
+        ] {
+            assert!(!state.is_stopped());
+        }
+    }
+
+    #[test]
+    /// Toggling hides stopped containers, and toggling again shows them in the original order
+    fn test_app_data_toggle_show_stopped() {
+        let mut app_data = gen_appdata_one_stopped();
+
+        app_data.toggle_show_stopped();
+        assert_eq!(
+            visible_ids(&app_data),
+            vec![ContainerId::from("1"), ContainerId::from("3")]
+        );
+        assert_eq!(app_data.hidden_containers.len(), 1);
+        assert_eq!(app_data.get_container_title(), " 1/2 - stopped hidden");
+
+        app_data.toggle_show_stopped();
+        assert_eq!(
+            visible_ids(&app_data),
+            vec![
+                ContainerId::from("1"),
+                ContainerId::from("2"),
+                ContainerId::from("3")
+            ]
+        );
+        assert!(app_data.hidden_containers.is_empty());
+        assert_eq!(app_data.get_container_title(), " 1/3");
+    }
+
+    #[test]
+    /// The selected container stays selected when still visible, else the first container is selected
+    fn test_app_data_toggle_show_stopped_selection() {
+        let mut app_data = gen_appdata_one_stopped();
+        app_data.containers.end();
+        app_data.toggle_show_stopped();
+        assert_eq!(
+            app_data.get_selected_container_id(),
+            Some(ContainerId::from("3"))
+        );
+
+        let mut app_data = gen_appdata_one_stopped();
+        app_data.containers.scroll(&ScrollDirection::Down);
+        app_data.toggle_show_stopped();
+        assert_eq!(
+            app_data.get_selected_container_id(),
+            Some(ContainerId::from("1"))
+        );
+    }
+
+    #[test]
+    /// When every container is stopped, nothing is selected, and the title still shows stopped containers are hidden
+    fn test_app_data_toggle_show_stopped_all_hidden() {
+        let (_, mut containers) = gen_containers();
+        for i in &mut containers {
+            i.state = State::Exited;
+        }
+        let mut app_data = gen_appdata(&containers);
+        app_data.containers_start();
+        app_data.toggle_show_stopped();
+        assert!(app_data.get_container_items().is_empty());
+        assert!(app_data.get_selected_container_id().is_none());
+        assert_eq!(app_data.get_container_title(), " - stopped hidden");
+    }
+
+    #[test]
+    /// When no stopped container, don't show "stopped container" suffix
+    fn test_app_data_toggle_show_stopped_none() {
+        let (_, mut containers) = gen_containers();
+        let mut app_data = gen_appdata(&containers);
+        app_data.containers_start();
+        app_data.toggle_show_stopped();
+        assert_eq!(app_data.get_container_title(), " 1/3");
+        for i in &mut containers {
+            i.state = State::Exited;
+        }
+        let mut app_data = gen_appdata(&containers);
+        app_data.toggle_show_stopped();
+        assert!(app_data.get_container_items().is_empty());
+        assert!(app_data.get_selected_container_id().is_none());
+        assert_eq!(app_data.get_container_title(), " - stopped hidden");
+    }
+
+    #[test]
+    /// A text filter and hidden stopped containers are combined, clearing the filter term keeps stopped containers hidden
+    fn test_app_data_show_stopped_with_filter_term() {
+        let mut app_data = gen_appdata_one_stopped();
+        app_data.toggle_show_stopped();
+        app_data.filter_term_push('3');
+        assert_eq!(visible_ids(&app_data), vec![ContainerId::from("3")]);
+        assert_eq!(
+            app_data.get_container_title(),
+            " 1/1 - filtered - stopped hidden"
+        );
+
+        app_data.filter_term_clear();
+        assert_eq!(
+            visible_ids(&app_data),
+            vec![ContainerId::from("1"), ContainerId::from("3")]
+        );
+    }
+
+    #[test]
+    /// A running container that stops is hidden, and shown again when it restarts, keeping the current selection
+    fn test_app_data_show_stopped_state_change() {
+        let (_, containers) = gen_containers();
+        let mut app_data = gen_appdata(&containers);
+        app_data.containers.end();
+        app_data.toggle_show_stopped();
+
+        app_data.update_summaries(vec![
+            gen_container_summary(1, "running"),
+            gen_container_summary(2, "exited"),
+            gen_container_summary(3, "running"),
+        ]);
+        assert_eq!(
+            visible_ids(&app_data),
+            vec![ContainerId::from("1"), ContainerId::from("3")]
+        );
+        assert_eq!(
+            app_data.get_selected_container_id(),
+            Some(ContainerId::from("3"))
+        );
+
+        app_data.update_summaries(vec![
+            gen_container_summary(1, "running"),
+            gen_container_summary(2, "running"),
+            gen_container_summary(3, "running"),
+        ]);
+        assert_eq!(
+            visible_ids(&app_data),
+            vec![
+                ContainerId::from("1"),
+                ContainerId::from("2"),
+                ContainerId::from("3")
+            ]
+        );
+        assert_eq!(
+            app_data.get_selected_container_id(),
+            Some(ContainerId::from("3"))
+        );
+    }
+
+    #[test]
+    /// A new stopped container is hidden, and a removed hidden container doesn't reappear when stopped containers are shown
+    fn test_app_data_show_stopped_new_and_removed() {
+        let (_, containers) = gen_containers();
+        let mut app_data = gen_appdata(&containers);
+        app_data.toggle_show_stopped();
+
+        app_data.update_summaries(vec![
+            gen_container_summary(1, "running"),
+            gen_container_summary(2, "exited"),
+            gen_container_summary(3, "running"),
+            gen_container_summary(4, "created"),
+        ]);
+        assert_eq!(app_data.hidden_containers.len(), 2);
+
+        app_data.update_summaries(vec![
+            gen_container_summary(1, "running"),
+            gen_container_summary(3, "running"),
+        ]);
+        app_data.toggle_show_stopped();
+        assert_eq!(
+            visible_ids(&app_data),
+            vec![ContainerId::from("1"), ContainerId::from("3")]
+        );
+    }
+
     #[test]
     /// Removing multiple containers in one update should only remove the vanished ones.
     /// The old index-based removal could shift indices and drop a still-alive container:
@@ -2570,8 +2938,7 @@ mod tests {
         containers[0].is_oxker = true;
         let mut app_data = gen_appdata(&containers);
         let logs = (1..=3).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
-
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
         app_data.log_start();
 
         let result = app_data.get_log_state();
@@ -2583,7 +2950,8 @@ mod tests {
     // *************** //
 
     #[test]
-    /// get_logs() returns vec of item, but the items are empty unless they are in the *visible" zone, based on height, index, and padding
+    /// get_logs() returns only the items that can be visible, based on height, index, and padding,
+    /// along with the index of the first item
     fn test_app_data_update_get_logs() {
         let (ids, containers) = gen_containers();
 
@@ -2592,70 +2960,62 @@ mod tests {
         app_data.containers_start();
         let logs = (0..=999).map(|i| format!("{i} {i}")).collect::<Vec<_>>();
 
-        app_data.update_log_by_id(logs, &ids[0]);
+        app_data.update_log_by_id(DockerLogsData::from((logs, &ids[0])));
 
-        let result = app_data.get_logs(
+        let (start, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 10,
             },
             10,
         );
+        assert_eq!(start, 979);
+        assert_eq!(result.len(), 21);
         for (index, item) in result.iter().enumerate() {
-            if index < 979 {
-                assert_eq!(item, &Text::from(""));
-            } else {
-                assert_eq!(item, &Text::from(format!("{index}")));
-            }
+            assert_eq!(item, &Text::from(format!("{}", start + index)));
         }
 
-        let result = app_data.get_logs(
+        let (start, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 100,
             },
             20,
         );
+        assert_eq!(start, 879);
+        assert_eq!(result.len(), 121);
         for (index, item) in result.iter().enumerate() {
-            if index < 879 {
-                assert_eq!(item, &Text::from(""));
-            } else {
-                assert_eq!(item, &Text::from(format!("{index}")));
-            }
+            assert_eq!(item, &Text::from(format!("{}", start + index)));
         }
 
         app_data.log_start();
 
-        let result = app_data.get_logs(
+        let (start, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 10,
             },
             10,
         );
+        assert_eq!(start, 0);
+        assert_eq!(result.len(), 21);
         for (index, item) in result.iter().enumerate() {
-            if index > 20 {
-                assert_eq!(item, &Text::from(""));
-            } else {
-                assert_eq!(item, &Text::from(format!("{index}")));
-            }
+            assert_eq!(item, &Text::from(format!("{}", start + index)));
         }
 
         app_data.log_scroll(&ScrollDirection::Down, 250);
         app_data.log_scroll(&ScrollDirection::Down, 250);
-        let result = app_data.get_logs(
+        let (start, result) = app_data.get_logs(
             Size {
                 width: 20,
                 height: 10,
             },
             10,
         );
+        assert_eq!(start, 480);
+        assert_eq!(result.len(), 41);
         for (index, item) in result.iter().enumerate() {
-            if (480..=520).contains(&index) {
-                assert_eq!(item, &Text::from(format!("{index}")));
-            } else {
-                assert_eq!(item, &Text::from(""));
-            }
+            assert_eq!(item, &Text::from(format!("{}", start + index)));
         }
     }
 }

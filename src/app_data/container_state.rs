@@ -178,7 +178,7 @@ impl<T> StatefulList<T> {
     pub fn end(&mut self) {
         let len = self.items.len();
         if len > 0 {
-            self.state.select(Some(self.items.len() - 1));
+            self.state.select(Some(self.items.len().saturating_sub(1)));
         }
     }
 
@@ -197,23 +197,20 @@ impl<T> StatefulList<T> {
 
     fn next(&mut self) {
         if !self.items.is_empty() {
-            self.state.select(Some(
-                self.state.selected().map_or(
-                    0,
-                    |i| {
-                        if i < self.items.len() - 1 { i + 1 } else { i }
-                    },
-                ),
-            ));
+            self.state.select(Some(self.state.selected().map_or(0, |i| {
+                if i < self.items.len().saturating_sub(1) {
+                    i.saturating_add(1)
+                } else {
+                    i
+                }
+            })));
         }
     }
 
     fn previous(&mut self) {
         if !self.items.is_empty() {
             self.state.select(Some(
-                self.state
-                    .selected()
-                    .map_or(0, |i| if i == 0 { 0 } else { i - 1 }),
+                self.state.selected().map_or(0, |i| i.saturating_sub(1)),
             ));
         }
     }
@@ -228,7 +225,7 @@ impl<T> StatefulList<T> {
             let count = self
                 .state
                 .selected()
-                .map_or(0, |value| if len > 0 { value + 1 } else { value });
+                .map_or(0, |value| value.saturating_add(1));
             format!(" {count}/{len}")
         }
     }
@@ -288,6 +285,11 @@ impl State {
         matches!(self, Self::Running(_))
     }
 
+    /// The container is stopped if it has exited, is dead, or is in an unknown state (e.g. created but never started)
+    pub const fn is_stopped(self) -> bool {
+        matches!(self, Self::Exited | Self::Dead | Self::Unknown)
+    }
+
     /// Check if state is running & healthy
     pub const fn is_healthy(self) -> bool {
         match self {
@@ -299,7 +301,7 @@ impl State {
         }
     }
     /// Color of the state for the containers section
-    pub const fn get_color(self, colors: AppColors) -> Color {
+    pub const fn get_color(self, colors: &AppColors) -> Color {
         match self {
             Self::Dead => colors.container_state.dead,
             Self::Exited => colors.container_state.exited,
@@ -430,7 +432,7 @@ pub enum DockerCommand {
 }
 
 impl DockerCommand {
-    pub const fn get_color(self, colors: AppColors) -> Color {
+    pub const fn get_color(self, colors: &AppColors) -> Color {
         match self {
             Self::Pause => colors.commands.pause,
             Self::Restart => colors.commands.restart,
@@ -487,7 +489,7 @@ impl Eq for CpuStats {}
 
 impl PartialEq for CpuStats {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
+        self.cmp(other) == Ordering::Equal
     }
 }
 
@@ -499,13 +501,7 @@ impl PartialOrd for CpuStats {
 
 impl Ord for CpuStats {
     fn cmp(&self, other: &Self) -> Ordering {
-        if self.0 > other.0 {
-            Ordering::Greater
-        } else if (self.0 - other.0).abs() < 0.01 {
-            Ordering::Equal
-        } else {
-            Ordering::Less
-        }
+        self.0.total_cmp(&other.0)
     }
 }
 
@@ -616,9 +612,9 @@ impl fmt::Display for BandwidthStat {
         let as_f64 = self.get_value();
         let p = match as_f64 {
             x if x >= ONE_GB => format!("{y:.2} GB/s", y = as_f64 / ONE_GB),
-            x if x >= ONE_MB => format!("{y:.2} Mb/s", y = as_f64 / ONE_MB),
-            0.0 => "0 kb/s".to_owned(),
-            _ => format!("{y:.2} kb/s", y = as_f64 / ONE_KB),
+            x if x >= ONE_MB => format!("{y:.2} MB/s", y = as_f64 / ONE_MB),
+            0.0 => "0 kB/s".to_owned(),
+            _ => format!("{y:.2} kB/s", y = as_f64 / ONE_KB),
         };
         write!(f, "{p:>x$}", x = f.width().unwrap_or(1))
     }
@@ -638,12 +634,14 @@ impl NetworkBandwidth {
 
     /// Find the highest speed recorded in the vecque
     pub fn max(&self) -> BandwidthStat {
-        self.to_vec_f64()
-            .iter()
-            .map(|(_, speed)| *speed)
-            .max_by(|a, b| a.total_cmp(b))
-            .map(|m| BandwidthStat(m as u64))
-            .unwrap_or(BandwidthStat(0))
+        BandwidthStat(
+            self.0
+                .iter()
+                .zip(self.0.iter().skip(1))
+                .map(|(prev, current)| current.0.saturating_sub(prev.0))
+                .max()
+                .unwrap_or_default(),
+        )
     }
 
     pub fn push(&mut self, x: u64) {
@@ -725,15 +723,16 @@ impl LogsTz {
 /// stateful list dependent on whether the timestamp is in the HashSet or not
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logs {
+    abridged: bool,
+    adjust_max_width_text_len: usize,
+    adjusted_max_width: usize,
     lines: StatefulList<Text<'static>>,
-    tz: HashSet<LogsTz>,
+    max_log_len: usize,
+    max_offset: usize,
+    offset: usize,
     search_results: Vec<usize>,
     search_term: Option<String>,
-    offset: usize,
-    max_offset: usize,
-    max_log_len: usize,
-    adjusted_max_width: usize,
-    adjust_max_width_text_len: usize,
+    tz: HashSet<LogsTz>,
 }
 
 impl Default for Logs {
@@ -741,15 +740,16 @@ impl Default for Logs {
         let mut lines = StatefulList::new(vec![]);
         lines.end();
         Self {
-            lines,
-            tz: HashSet::new(),
-            offset: 0,
-            max_offset: 0,
-            search_term: None,
-            search_results: vec![],
-            adjusted_max_width: 0,
+            abridged: false,
             adjust_max_width_text_len: 0,
+            adjusted_max_width: 0,
+            lines,
             max_log_len: 0,
+            max_offset: 0,
+            offset: 0,
+            search_results: vec![],
+            search_term: None,
+            tz: HashSet::new(),
         }
     }
 }
@@ -852,7 +852,7 @@ impl Logs {
                         |index| {
                             let len = format!("{}", self.search_results.len());
                             let len_width = len.chars().count();
-                            format!("{:>len_width$}/{len:>len_width$}", index + 1)
+                            format!("{:>len_width$}/{len:>len_width$}", index.saturating_add(1))
                         },
                     )
             },
@@ -923,15 +923,20 @@ impl Logs {
         self.search_results.clear();
     }
 
+    pub fn set_abridged(&mut self) {
+        self.abridged = true;
+    }
+
+    /// Return (abridged) if logs are abridged
+    pub fn get_abridged_title_text(&self) -> &'static str {
+        if self.abridged { "(abridged) " } else { "" }
+    }
+
     /// Only allow a new log line to be inserted if the log timestamp isn't in the tz HashSet
-    pub fn insert(&mut self, line: Text<'static>, tz: LogsTz, case_sensitive: bool) {
+    pub fn insert(&mut self, line: Text<'static>, tz: LogsTz) {
         if self.tz.insert(tz) {
             self.max_log_len = self.max_log_len.max(line.width());
             self.lines.items.push(line);
-            // Maybe - Ideally we'd re-render here
-            if self.search_term.is_some() {
-                self.search(case_sensitive, false);
-            }
         }
     }
 
@@ -972,11 +977,11 @@ impl Logs {
                 }
                 let span_chars = span.content.chars().collect::<Vec<_>>();
                 let start_index = if skipped < char_offset {
-                    if skipped + span_chars.len() <= char_offset {
+                    if span_chars.len() <= char_offset.saturating_sub(skipped) {
                         skipped += span_chars.len();
                         continue;
                     }
-                    let start = char_offset - skipped;
+                    let start = char_offset.saturating_sub(skipped);
                     skipped = char_offset;
                     start
                 } else {
@@ -985,12 +990,12 @@ impl Logs {
                 let take = remaining.min(span_chars.len().saturating_sub(start_index));
                 if take > 0 {
                     out.push(ratatui::text::Span::styled(
-                        span_chars[start_index..start_index + take]
+                        span_chars[start_index..start_index.saturating_add(take)]
                             .iter()
                             .collect::<String>(),
                         span.style,
                     ));
-                    remaining -= take;
+                    remaining = remaining.saturating_sub(take);
                     if remaining == 0 {
                         break;
                     }
@@ -1000,31 +1005,30 @@ impl Logs {
         })
     }
 
-    /// Get the logs vec, but instead of cloning to whole vec, only clone items within x of the currently selected index, as well as only the current screen widths number of chars
-    /// Where x is the abs different of the index plus the panel height & a padding
+    /// Get the logs that can be visible, and the index of the first item returned
+    /// Only the items within the panel height plus a padding of the selected index can be visible
     /// Take into account the char offset, so that can scroll a line
-    /// The rest can be just empty list items
-    pub fn get_visible_logs(&self, size: Size, padding: usize) -> Vec<Text<'static>> {
+    /// Return a range, so that large logs do not cost memory and time for every frame
+    pub fn get_visible_logs(&self, size: Size, padding: usize) -> (usize, Vec<Text<'static>>) {
         let current_index = self.lines.state.selected().unwrap_or_default();
-        let height_padding = usize::from(size.height) + padding;
+        let height_padding = usize::from(size.height).saturating_add(padding);
         let char_offset = if self.offset > self.max_log_len {
             self.max_log_len
         } else {
             self.offset
         };
 
-        self.lines
-            .items
+        let start = current_index.saturating_sub(height_padding);
+        let end = current_index
+            .saturating_add(height_padding)
+            .saturating_add(1)
+            .min(self.lines.items.len());
+        let items = self.lines.items[start..end]
             .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                if current_index.abs_diff(index) <= height_padding {
-                    Self::format_log_line(item, char_offset, size.width)
-                } else {
-                    Text::from("")
-                }
-            })
-            .collect()
+            .map(|item| Self::format_log_line(item, char_offset, size.width))
+            .collect();
+
+        (start, items)
     }
 
     /// The rest of the methods are basically forwarding from the underlying StatefulList
@@ -1037,9 +1041,12 @@ impl Logs {
         if self.lines.items.is_empty() {
             return false;
         }
-        self.adjusted_max_width = self.max_log_len.saturating_sub(width.into()) + 4;
+        self.adjusted_max_width = self
+            .max_log_len
+            .saturating_sub(width.into())
+            .saturating_add(4);
         self.adjust_max_width_text_len = self.adjusted_max_width.to_string().chars().count();
-        self.max_log_len + 4 > usize::from(width)
+        self.max_log_len.saturating_add(4) > usize::from(width)
     }
 
     /// Add a padding so one char will always be visilbe?
@@ -1301,6 +1308,54 @@ mod tests {
 
     use super::{ByteStats, ContainerName, ContainerStatus, CpuStats, State};
 
+    use std::cmp::Ordering;
+
+    #[test]
+    fn test_container_state_cpustats_ord_is_total_order() {
+        let cmp = |a: f64, b: f64| CpuStats::new(a).cmp(&CpuStats::new(b));
+
+        assert_eq!(cmp(0.005, 0.0), Ordering::Greater);
+        assert_eq!(cmp(0.0, 0.005), Ordering::Less);
+
+        assert_eq!(cmp(0.0, 0.006), Ordering::Less);
+        assert_eq!(cmp(0.006, 0.012), Ordering::Less);
+        assert_eq!(cmp(0.0, 0.012), Ordering::Less);
+
+        for (a, b) in [
+            (f64::NAN, 0.0),
+            (f64::INFINITY, 0.0),
+            (f64::NEG_INFINITY, 0.0),
+            (-0.0, 0.0),
+            (f64::NAN, f64::NAN),
+        ] {
+            assert_eq!(cmp(a, b), cmp(b, a).reverse());
+        }
+
+        assert_eq!(CpuStats::new(f64::NAN), CpuStats::new(f64::NAN));
+        assert_eq!(CpuStats::new(1.5), CpuStats::new(1.5));
+        let (a, b) = (CpuStats::new(0.0), CpuStats::new(0.006));
+        assert_eq!(a == b, b == a);
+    }
+
+    #[test]
+    /// Sorting close CpuStats values previously panicked with `user-provided comparison function does not correctly implement a total order`
+    fn test_container_state_cpustats_sort_near_equal_values() {
+        let values = [
+            0.278, 0.11, 0.229, 0.262, 0.259, 0.388, 0.292, 0.252, 0.372, 0.203, 0.425, 0.479,
+            0.269, 0.241, 0.224, 0.328, 0.445, 0.081, 0.279, 0.462, 0.495,
+        ];
+
+        let mut items = values.map(CpuStats::new).to_vec();
+        items.sort();
+        assert!(items.windows(2).all(|w| w[0] <= w[1]));
+
+        let mut items = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.0, 1.0]
+            .map(CpuStats::new)
+            .to_vec();
+        items.sort();
+        assert!(items.windows(2).all(|w| w[0] <= w[1]));
+    }
+
     #[test]
     /// Display CpuStats as a string
     fn test_container_state_cpustats_to_string() {
@@ -1432,9 +1487,9 @@ mod tests {
         let mut logs = Logs::default();
         let line = log_sanitizer::remove_ansi(input);
 
-        logs.insert(Text::from(line.clone()), tz.clone(), true);
-        logs.insert(Text::from(line.clone()), tz.clone(), true);
-        logs.insert(Text::from(line), tz, true);
+        logs.insert(Text::from(line.clone()), tz.clone());
+        logs.insert(Text::from(line.clone()), tz.clone());
+        logs.insert(Text::from(line), tz);
 
         assert_eq!(logs.lines.items.len(), 1);
 
@@ -1442,9 +1497,9 @@ mod tests {
         let (tz, _) = LogsTz::splitter(input);
         let line = log_sanitizer::remove_ansi(input);
 
-        logs.insert(Text::from(line.clone()), tz.clone(), true);
-        logs.insert(Text::from(line.clone()), tz.clone(), true);
-        logs.insert(Text::from(line), tz, true);
+        logs.insert(Text::from(line.clone()), tz.clone());
+        logs.insert(Text::from(line.clone()), tz.clone());
+        logs.insert(Text::from(line), tz);
 
         assert_eq!(logs.lines.items.len(), 2);
     }
@@ -1507,24 +1562,25 @@ mod tests {
 
         let input = "2023-01-14T19:13:30.783138328Z Hello world some long line".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         let input = "2023-01-14T19:13:31.783138328Z Hello world some line".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         let input = "2023-01-14T19:13:32.783138328Z Hello world".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         logs.offset = 43;
-        let result = logs.get_visible_logs(
+        let (start, result) = logs.get_visible_logs(
             Size {
                 width: 14,
                 height: 10,
             },
             10,
         );
+        assert_eq!(start, 0);
         assert_eq!(
             vec![
                 Text::from(Line::from("some long line")),
@@ -1545,14 +1601,14 @@ mod tests {
 
         let input = "short".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         let result = logs.get_scroll_title(10);
         assert!(result.is_none());
 
         let input = "2023-01-14T19:13:30.783138328Z Hello world some long line".to_owned();
         let (tz, _) = LogsTz::splitter(&input);
-        logs.insert(Text::from(input), tz, true);
+        logs.insert(Text::from(input), tz);
 
         let result = logs.get_scroll_title(10);
         assert_eq!(result, Some("    0/51 → ".to_owned()));
@@ -1581,7 +1637,7 @@ mod tests {
                 format!("{i}, Hello world some long line {i}")
             };
             let (tz, _) = LogsTz::splitter(&input);
-            logs.insert(Text::from(input), tz, true);
+            logs.insert(Text::from(input), tz);
         }
 
         logs.search_term_push('H', true);
@@ -1592,6 +1648,60 @@ mod tests {
     }
 
     #[test]
+    /// insert does not search, so a batch needs only one search
+    fn test_logsearch_after_batch_insert() {
+        let mut logs = Logs::default();
+
+        logs.search_term_push('H', true);
+        assert!(logs.search_results.is_empty());
+
+        for i in 1..=5 {
+            let input = if i % 2 == 0 {
+                format!("{i}, hello world {i}")
+            } else {
+                format!("{i}, Hello world {i}")
+            };
+            let (tz, _) = LogsTz::splitter(&input);
+            logs.insert(Text::from(input), tz);
+        }
+
+        // A new line does not run a search
+        assert!(logs.search_results.is_empty());
+
+        logs.search(true, false);
+        assert_eq!(logs.search_results, [0, 2, 4]);
+    }
+
+    #[test]
+    /// search_results are correct after a term change and after a new batch
+    fn test_logsearch_term_change_and_new_batch() {
+        let mut logs = Logs::default();
+
+        for (i, word) in ["alpha", "byte", "alphabet"].iter().enumerate() {
+            let input = format!("2023-01-14T19:13:3{i}.783138328Z {word}");
+            let (tz, _) = LogsTz::splitter(&input);
+            logs.insert(Text::from(input), tz);
+        }
+
+        logs.search_term_push('a', true);
+        assert_eq!(logs.search_results, [0, 2]);
+
+        let input = "2023-01-14T19:13:33.783138328Z gamma";
+        let (tz, _) = LogsTz::splitter(input);
+        logs.insert(Text::from(input.to_owned()), tz);
+
+        // The results are stale until the next search
+        assert_eq!(logs.search_results, [0, 2]);
+
+        logs.search(true, false);
+        assert_eq!(logs.search_results, [0, 2, 3]);
+
+        logs.search_term_clear();
+        logs.search_term_push('b', true);
+        assert_eq!(logs.search_results, [1, 2]);
+    }
+
+    #[test]
     /// Test the LogSearch::From() methods
     fn test_logsearch_from() {
         let mut logs = Logs::default();
@@ -1599,7 +1709,7 @@ mod tests {
         for i in 1..=10 {
             let input = format!("{i}, Hello world some long line {i}");
             let (tz, _) = LogsTz::splitter(&input);
-            logs.insert(Text::from(input), tz, true);
+            logs.insert(Text::from(input), tz);
         }
 
         let log_search = LogSearch::from(&logs);

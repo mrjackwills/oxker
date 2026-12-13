@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use parking_lot::Mutex;
 use ratatui::{
     Frame,
     layout::{Alignment, Direction, Layout},
@@ -24,9 +21,9 @@ use super::popup;
 /// Draw the delete confirm box in the centre of the screen
 /// take in container id and container name here?
 pub fn draw(
-    colors: AppColors,
+    colors: &AppColors,
     f: &mut Frame,
-    gui_state: &Arc<Mutex<GuiState>>,
+    gui_state: &mut GuiState,
     keymap: &Keymap,
     name: &ContainerName,
 ) {
@@ -69,7 +66,9 @@ pub fn draw(
     };
 
     // Find the maximum line width & height, and add some padding
-    let max_line_width = u16::try_from(confirm.width()).unwrap_or(64) + 12;
+    let max_line_width = u16::try_from(confirm.width())
+        .unwrap_or(64)
+        .saturating_add(12);
     let lines = 8;
 
     let confirm_para = Paragraph::new(confirm).alignment(Alignment::Center);
@@ -114,14 +113,11 @@ pub fn draw(
     f.render_widget(confirm_para, split_popup[1]);
     f.render_widget(no_para, no_area);
     f.render_widget(yes_para, yes_area);
-    // Insert button areas into region map, so can interact with them on click
-    gui_state
-        .lock()
-        .update_region_map(Region::Delete(DeleteButton::Cancel), no_area);
 
-    gui_state
-        .lock()
-        .update_region_map(Region::Delete(DeleteButton::Confirm), yes_area);
+    // Insert button areas into region map, so can interact with them on click
+    gui_state.update_region_map(Region::Delete(DeleteButton::Cancel), no_area);
+
+    gui_state.update_region_map(Region::Delete(DeleteButton::Confirm), yes_area);
 }
 
 #[cfg(test)]
@@ -149,9 +145,9 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    colors,
+                    &colors,
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     keymap,
                     &ContainerName::from("container_1"),
                 );
@@ -193,7 +189,7 @@ mod tests {
         setup
             .terminal
             .draw(|f| {
-                super::draw(colors, f, &setup.gui_state, keymap, &name);
+                super::draw(&colors, f, &mut setup.gui_state.lock(), keymap, &name);
             })
             .unwrap();
         assert_snapshot!(setup.terminal.backend());
@@ -231,9 +227,9 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    colors,
+                    &colors,
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &Keymap::new(),
                     &ContainerName::from("container_1"),
                 );
@@ -274,9 +270,9 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                     &ContainerName::from("container_1"),
                 );
@@ -295,9 +291,9 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                     &ContainerName::from("container_1"),
                 );
@@ -316,9 +312,9 @@ mod tests {
             .terminal
             .draw(|f| {
                 super::draw(
-                    AppColors::new(),
+                    &AppColors::new(),
                     f,
-                    &setup.gui_state,
+                    &mut setup.gui_state.lock(),
                     &keymap,
                     &ContainerName::from("container_1"),
                 );
