@@ -860,10 +860,10 @@ impl InputHandler {
                 SelectablePanel::Containers => {
                     self.app_data.lock().containers_scroll(scroll, multiplier);
                     // Pointless I think
-					// self.docker_tx
-                        // .send(DockerMessage::UpdateSelectedLog)
-                        // .await
-                        // .ok();
+                    // self.docker_tx
+                    // .send(DockerMessage::UpdateSelectedLog)
+                    // .await
+                    // .ok();
                 }
                 SelectablePanel::Logs => {
                     self.app_data.lock().log_scroll(scroll, multiplier);
