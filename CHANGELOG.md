@@ -6,7 +6,7 @@
 
 ### Features
 + Abridged logs on first read. Defaults to 25000 lines, changeable via `-l` CLI argument, or `log_length` in config file, 0 for unlimited (prior behaviour), for containers excessive lines of logs, which will vastly reduce memory usage, [b1b0b9587bbb65804864565a64bca0383cf32f88], [4a88e2cf5dce9a16bbf4d7804bb313443c994a8c]
-+ SSH Docker host tunneling, connec to a remote machine via `--host ssh://[user@]host[:port][/remote/socket]`, merges #91, thanks [paolo-moldovan](https://github.com/paolo-moldovan), [f82527f1a7643fa6066776775028b21aab709e70]
++ SSH Docker host tunneling, connect to a remote machine via `--host ssh://[user@]host[:port][/remote/socket]`, merges #91, thanks [paolo-moldovan](https://github.com/paolo-moldovan), [f82527f1a7643fa6066776775028b21aab709e70]
 + toggle visibility of stopped containers, `show_stopped` config value & `toggle_show_stopped` keymap entry, merges #99, thanks [jonas-grgt](https://github.com/jonas-grgt), [653c13f983ac150909ed6aee45865fac73ff42bb]
 + read only mode, `--read-only` / `--ro` cli arguments, or `read_only` config setting, closes #88, [602bafa3543e24e7f5b7f2e33d3720aadfa7551c]
 + use crossfire for rx/tx, [04692b9828e50f554aa6b6df5255b10028897e9a]
