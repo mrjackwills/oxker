@@ -44,7 +44,6 @@
 + InputHandler docker update on container scroll only, [45b74049717e9f26e65b11b5e44b386e54b1caef]
 + bandwidthstat max, [f0eb4f378dd8f16e08614e30460dd98c23949b05]
 
-
 # <a href='https://github.com/mrjackwills/oxker/releases/tag/v0.13.4'>v0.13.4</a>
 ### 2026-08-22
 
