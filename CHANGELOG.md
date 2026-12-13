@@ -1,7 +1,7 @@
 ### Chores
-+ .devcontainer updated, [026a79803b36c1e33f71b90d70b82586a70f7546]
++ .devcontainer updated, [026a79803b36c1e33f71b90d70b82586a70f7546], [95071c7b9952a1bbec8b3d037068e057474a1b85] 
 + dependencies updated, [b968209ecb727700f3e38a8ec64d494a4545ac1b], [89204637e9ad20d593ce3012eff93f6272f781f9]
-+ docker postgres bump, [c880351b1e668f572c48d32e04e441ad881735bd]
++ Example containers updated, [c880351b1e668f572c48d32e04e441ad881735bd], [6932fcb5863f4879e0beb4e04a0016f01be740d3]
 + Rust version bump to 1.97.0, [06862027e208611edcbcd1d143c5d05348ee20c6]
 
 ### Features
