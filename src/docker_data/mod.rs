@@ -541,12 +541,12 @@ impl DockerData {
                 DockerMessage::UpdateEverything => self.update_everything().await,
                 DockerMessage::UpdateSelectedLog => self.update_everything().await,
                 DockerMessage::Inspect(id) => {
-                    let t = self
+                    let i = self
                         .docker
                         .inspect_container(id.get(), Some(InspectContainerOptions { size: true }))
                         .await;
-                    if let Ok(t) = t {
-                        self.app_data.lock().set_inspect_data(t);
+                    if let Ok(i) = i {
+                        self.app_data.lock().set_inspect_data(i);
                         self.gui_state.lock().status_push(Status::Inspect);
                     } else {
                         self.app_data.lock().set_error(
