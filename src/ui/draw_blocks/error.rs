@@ -34,7 +34,7 @@ pub fn draw(
 
     let mut text = format!("\n{error}");
 
-    if error == &AppError::DockerConnect {
+    if matches!(error, AppError::DockerConnect) {
         let s = if let Some(host) = host {
             format!(" @ \"{host}\"")
         } else {

@@ -70,6 +70,22 @@ async fn ssh_init(
     Ok(Some(tunnel))
 }
 
+/// Create a Docker client, negotiate the API version, and check that the daemon responds
+/// Err branch is a string, but is just ignored for now
+async fn connect_docker(socket: Option<&str>) -> Result<Docker, String> {
+    let docker = socket
+        .map_or_else(Docker::connect_with_defaults, |socket| {
+            Docker::connect_with_socket(socket, 120, API_DEFAULT_VERSION)
+        })
+        .map_err(|e| e.to_string())?;
+    let docker = docker
+        .negotiate_version()
+        .await
+        .map_err(|e| e.to_string())?;
+    docker.ping().await.map_err(|e| e.to_string())?;
+    Ok(docker)
+}
+
 /// Create docker daemon handler, and only spawn up the docker data handler if a ping returns non-error
 /// The returned ssh tunnel, if any, must be kept alive for as long as the Docker connection is used
 async fn docker_init(
@@ -79,35 +95,42 @@ async fn docker_init(
     gui_state: &Arc<Mutex<GuiState>>,
 ) -> Option<SshTunnel> {
     let host = read_docker_host(&app_data.lock().config);
-    let tunnel = ssh_init(app_data, host.as_deref()).await;
+    let tunnel = match ssh_init(app_data, host.as_deref()).await {
+        Ok(tunnel) => tunnel,
+        Err(_) => {
+            app_data.lock().set_error(
+                AppError::DockerConnect,
+                gui_state,
+                Status::DockerConnect(host),
+            );
+            return None;
+        }
+    };
     let socket = match &tunnel {
-        Ok(Some(tunnel)) => Some(tunnel.socket()),
-        _ => host.clone(),
+        Some(tunnel) => Some(tunnel.socket()),
+        None => host.clone(),
     };
 
-    if tunnel.is_ok()
-        && let Ok(docker) = socket
-            .as_ref()
-            .map_or_else(Docker::connect_with_defaults, |socket| {
-                Docker::connect_with_socket(socket, 120, API_DEFAULT_VERSION)
-            })
-        && docker.ping().await.is_ok()
-    {
-        tokio::spawn(DockerData::start(
-            Arc::clone(app_data),
-            docker,
-            docker_rx,
-            docker_tx,
-            Arc::clone(gui_state),
-        ));
-    } else {
-        app_data.lock().set_error(
-            AppError::DockerConnect,
-            gui_state,
-            Status::DockerConnect(host),
-        );
+    match connect_docker(socket.as_deref()).await {
+        Ok(docker) => {
+            tokio::spawn(DockerData::start(
+                Arc::clone(app_data),
+                docker,
+                docker_rx,
+                docker_tx,
+                Arc::clone(gui_state),
+            ));
+        }
+        Err(msg) => {
+            error!("{msg}");
+            app_data.lock().set_error(
+                AppError::DockerConnect,
+                gui_state,
+                Status::DockerConnect(host),
+            );
+        }
     }
-    tunnel.ok().flatten()
+    tunnel
 }
 
 /// Create data for, and then spawn a tokio thread, for the input handler
@@ -266,6 +289,103 @@ mod tests {
             .map(|(index, id)| gen_item(id, index + 1))
             .collect::<Vec<_>>();
         (ids, containers)
+    }
+
+    #[cfg(unix)]
+    async fn spawn_fake_docker(listener: tokio::net::UnixListener, api_version: Option<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let api_version = api_version.clone();
+            tokio::spawn(async move {
+                let mut buf = [0_u8; 1024];
+                let mut request = Vec::new();
+                loop {
+                    let Ok(n) = stream.read(&mut buf).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                    if request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let request = String::from_utf8_lossy(&request);
+                let path = request
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("");
+                let (status, body) = match &api_version {
+                    Some(version) if path == "/version" => (
+                        "200 OK",
+                        format!("{{\"ApiVersion\":\"{version}\",\"Version\":\"29.3.1\"}}"),
+                    ),
+                    Some(version) if path == format!("/v{version}/_ping") => {
+                        ("200 OK", "OK".to_owned())
+                    }
+                    Some(version) => (
+                        "400 Bad Request",
+                        format!(
+                            "{{\"message\":\"client version 1.57 is too new. Maximum supported API version is {version}\"}}"
+                        ),
+                    ),
+                    None if path == "/version" => (
+                        "400 Bad Request",
+                        "{\"message\":\"version probe rejected\"}".to_owned(),
+                    ),
+                    None => (
+                        "400 Bad Request",
+                        "{\"message\":\"unexpected request\"}".to_owned(),
+                    ),
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            });
+        }
+    }
+
+    #[cfg(unix)]
+    fn fake_socket_path() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "oxker-test-{}.sock",
+            &uuid::Uuid::new_v4().simple().to_string()[..16]
+        ))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    /// Test that the client negotiates down to an older daemon API version
+    async fn test_connect_docker_negotiates_api_version() {
+        let path = fake_socket_path();
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        tokio::spawn(spawn_fake_docker(listener, Some("1.54".to_owned())));
+        let result = crate::connect_docker(path.to_str()).await;
+        let _ = std::fs::remove_file(&path);
+        let docker = result.unwrap();
+        assert_eq!(docker.client_version().to_string(), "1.54");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    /// Test that a rejected connection returns the daemon error message
+    async fn test_connect_docker_returns_daemon_message() {
+        let path = fake_socket_path();
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        tokio::spawn(spawn_fake_docker(listener, None));
+        let result = crate::connect_docker(path.to_str()).await;
+        let _ = std::fs::remove_file(&path);
+        let msg = result.unwrap_err();
+        assert!(msg.contains("version probe rejected"), "{msg}");
     }
 
     pub fn gen_container_summary(index: usize, state: &str) -> ContainerSummary {
